@@ -314,6 +314,29 @@ interface TransferItemRequest {
   quantity?: number | undefined;
 }
 
+interface CreateCombatRequest {
+  sceneId?: string;
+  tokenIds?: string[];
+  rollInitiative?: boolean;
+}
+
+interface AddCombatantRequest {
+  tokenIds: string[];
+  rollInitiative?: boolean;
+  hidden?: boolean;
+}
+
+interface RemoveCombatantRequest {
+  combatantIds: string[];
+}
+
+interface InitiativeUpdateRequest {
+  updates: Array<{
+    combatantId: string;
+    initiative?: number;
+  }>;
+}
+
 /**
  * Persistent Enhanced Creature Index System
  * Stores pre-computed creature data in JSON file within Foundry world directory for instant filtering
@@ -5690,6 +5713,360 @@ export class FoundryDataAccess {
     } catch (error) {
       throw new Error(`Failed to get character entity: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
+  }
+
+  /**
+   * Create a new combat encounter
+   */
+  async createCombat(request: CreateCombatRequest): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      quantity: request.tokenIds?.length ?? 1,
+      targetIds: request.tokenIds,
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      if ((game as any).combat) {
+        throw new Error('Combat already in progress. End current combat first.');
+      }
+
+      const scene = request.sceneId
+        ? game.scenes?.get(request.sceneId)
+        : (game.scenes as any)?.current;
+
+      if (!scene) {
+        throw new Error('Scene not found');
+      }
+
+      const combat = await (Combat as any).create({ scene: scene.id });
+      if (!combat) {
+        throw new Error('Failed to create combat encounter');
+      }
+
+      if (request.tokenIds && request.tokenIds.length > 0) {
+        const tokenLookups = request.tokenIds.map(id => ({
+          requestedId: id,
+          token: scene.tokens.get(id),
+        }));
+
+        const missingTokens = tokenLookups.filter(entry => !entry.token).map(entry => entry.requestedId);
+        if (missingTokens.length > 0) {
+          throw new Error(`Tokens not found in scene: ${missingTokens.join(', ')}`);
+        }
+
+        const tokenDocs = tokenLookups.map(entry => entry.token!);
+        const combatantPayload = tokenDocs.map((token: any) => ({
+          tokenId: token.id,
+          actorId: token.actorId,
+          hidden: !!token.hidden,
+        }));
+
+        if (combatantPayload.length > 0) {
+          await combat.createEmbeddedDocuments('Combatant', combatantPayload);
+        }
+
+        if (request.rollInitiative !== false) {
+          const combatantIds = combat.combatants
+            .filter((combatant: any) => tokenDocs.some((token: any) => token.id === combatant.tokenId))
+            .map((combatant: any) => combatant.id);
+
+          if (combatantIds.length > 0) {
+            await combat.rollInitiative(combatantIds);
+          }
+        }
+      }
+
+      await combat.activate();
+
+      this.auditLog('createCombat', request, 'success');
+      return this.serializeCombat(combat, true);
+    } catch (error) {
+      this.auditLog('createCombat', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to create combat: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Add combatants to the active combat encounter
+   */
+  async addCombatant(request: AddCombatantRequest): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      quantity: request.tokenIds.length,
+      targetIds: request.tokenIds,
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const combat = (game as any).combat;
+      if (!combat) {
+        throw new Error('No active combat. Create combat first.');
+      }
+
+      const scene = combat.scene;
+      if (!scene) {
+        throw new Error('Combat scene not found');
+      }
+
+      const tokenLookups = request.tokenIds.map(id => ({
+        requestedId: id,
+        token: scene.tokens.get(id),
+      }));
+
+      const missingTokens = tokenLookups.filter(entry => !entry.token).map(entry => entry.requestedId);
+      if (missingTokens.length > 0) {
+        throw new Error(`Tokens not found in combat scene: ${missingTokens.join(', ')}`);
+      }
+
+      const tokens = tokenLookups.map(entry => entry.token!);
+      const existingTokenIds = new Set(combat.combatants.map((combatant: any) => combatant.tokenId).filter(Boolean));
+      const duplicateTokenIds = tokens.filter((token: any) => existingTokenIds.has(token.id)).map((token: any) => token.id);
+      if (duplicateTokenIds.length > 0) {
+        throw new Error(`Tokens already in combat: ${duplicateTokenIds.join(', ')}`);
+      }
+
+      const createdCombatants = await combat.createEmbeddedDocuments('Combatant', tokens.map((token: any) => ({
+        tokenId: token.id,
+        actorId: token.actorId,
+        hidden: request.hidden ?? !!token.hidden,
+      })));
+
+      if (request.rollInitiative !== false) {
+        const combatantIds = createdCombatants.map((combatant: any) => combatant.id).filter(Boolean);
+        if (combatantIds.length > 0) {
+          await combat.rollInitiative(combatantIds);
+        }
+      }
+
+      this.auditLog('addCombatant', request, 'success');
+      return {
+        success: true,
+        combatId: combat.id,
+        round: combat.round,
+        turn: combat.turn,
+        addedCount: createdCombatants.length,
+        combatants: createdCombatants.map((combatant: any) => this.serializeCombatant(combatant, combat)),
+        currentCombat: this.serializeCombat(combat),
+      };
+    } catch (error) {
+      this.auditLog('addCombatant', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to add combatant: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Remove combatants from the active combat encounter
+   */
+  async removeCombatant(request: RemoveCombatantRequest): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      quantity: request.combatantIds.length,
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const combat = (game as any).combat;
+      if (!combat) {
+        throw new Error('No active combat.');
+      }
+
+      const combatants = request.combatantIds
+        .map(id => combat.combatants.get(id))
+        .filter((combatant: any) => combatant !== undefined);
+
+      if (combatants.length === 0) {
+        throw new Error('No valid combatants found');
+      }
+
+      await combat.deleteEmbeddedDocuments('Combatant', combatants.map((combatant: any) => combatant.id));
+
+      this.auditLog('removeCombatant', request, 'success');
+      return {
+        success: true,
+        combatId: combat.id,
+        removedCount: combatants.length,
+        removedIds: combatants.map((combatant: any) => combatant.id),
+        currentCombat: this.serializeCombat(combat),
+      };
+    } catch (error) {
+      this.auditLog('removeCombatant', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to remove combatant: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Update combatant initiative values or roll them automatically
+   */
+  async updateInitiative(request: InitiativeUpdateRequest): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      quantity: request.updates.length,
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const combat = (game as any).combat;
+      if (!combat) {
+        throw new Error('No active combat.');
+      }
+
+      const results: any[] = [];
+
+      for (const update of request.updates) {
+        const combatant = combat.combatants.get(update.combatantId);
+        if (!combatant) {
+          continue;
+        }
+
+        let initiative: number | null | undefined = combatant.initiative;
+
+        if (update.initiative !== undefined) {
+          initiative = update.initiative;
+          await combatant.update({ initiative });
+        } else {
+          await combat.rollInitiative([combatant.id]);
+          initiative = combat.combatants.get(combatant.id)?.initiative;
+        }
+
+        results.push({
+          combatantId: combatant.id,
+          tokenId: combatant.tokenId,
+          name: combatant.name,
+          initiative,
+        });
+      }
+
+      await combat.setupTurns();
+
+      this.auditLog('updateInitiative', request, 'success');
+      return {
+        success: true,
+        combatId: combat.id,
+        results,
+        currentOrder: combat.turns.map((combatant: any) => this.serializeCombatant(combatant, combat)),
+        currentCombat: this.serializeCombat(combat),
+      };
+    } catch (error) {
+      this.auditLog('updateInitiative', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to update initiative: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Advance the active combat to the next turn
+   */
+  async nextTurn(): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene');
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const combat = (game as any).combat;
+      if (!combat) {
+        throw new Error('No active combat.');
+      }
+
+      const previousTurn = combat.turn;
+      const previousRound = combat.round;
+      await combat.nextTurn();
+
+      const response = {
+        success: true,
+        combatId: combat.id,
+        round: combat.round,
+        turn: combat.turn,
+        combatant: combat.combatant ? this.serializeCombatant(combat.combatant, combat) : null,
+        advanced: combat.turn !== previousTurn || combat.round !== previousRound,
+        currentCombat: this.serializeCombat(combat),
+      };
+
+      this.auditLog('nextTurn', response, 'success');
+      return response;
+    } catch (error) {
+      this.auditLog('nextTurn', {}, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to advance combat turn: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * End the active combat encounter
+   */
+  async endCombat(): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene');
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const combat = (game as any).combat;
+      if (!combat) {
+        throw new Error('No active combat.');
+      }
+
+      const snapshot = this.serializeCombat(combat);
+      const combatId = combat.id;
+      await combat.delete();
+
+      this.auditLog('endCombat', { combatId }, 'success');
+      return {
+        success: true,
+        combatId,
+        ended: true,
+        previousCombat: snapshot,
+      };
+    } catch (error) {
+      this.auditLog('endCombat', {}, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to end combat: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  private serializeCombat(combat: any, includeStarted = false): any {
+    return {
+      success: true,
+      ...(includeStarted ? { started: true } : {}),
+      combatId: combat.id,
+      sceneId: combat.scene?.id ?? combat.scene,
+      round: combat.round,
+      turn: combat.turn,
+      currentCombatantId: combat.combatant?.id ?? null,
+      combatant: combat.combatant ? this.serializeCombatant(combat.combatant, combat) : null,
+      combatants: combat.combatants.map((combatant: any) => this.serializeCombatant(combatant, combat)),
+    };
+  }
+
+  private serializeCombatant(combatant: any, combat?: any): any {
+    return {
+      id: combatant.id,
+      tokenId: combatant.tokenId,
+      actorId: combatant.actorId,
+      name: combatant.name,
+      initiative: combatant.initiative ?? null,
+      hidden: !!combatant.hidden,
+      defeated: !!combatant.defeated,
+      isCurrent: combat ? combatant.id === combat.combatant?.id : undefined,
+    };
   }
 
   /**

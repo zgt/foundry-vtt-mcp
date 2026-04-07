@@ -33,13 +33,10 @@ import { OwnershipTools } from './tools/ownership.js';
 import { MapGenerationTools } from './tools/map-generation.js';
 
 import { TokenManipulationTools } from './tools/token-manipulation.js';
-<<<<<<< HEAD
 import { ActorAttributesTools } from './tools/actor-attributes.js';
-
 import { ActorInventoryTools } from './tools/actor-inventory.js';
-=======
 import { TokenControlTools } from './tools/token-control.js';
->>>>>>> 83e3eb4 (feat(token-control): extend token manipulation tools for Foundry MCP)
+import { CombatTrackerTools } from './tools/combat-tracker.js';
 
 import { DSA5CharacterCreator } from './systems/dsa5/character-creator.js';
 
@@ -1084,13 +1081,10 @@ async function startBackend(): Promise<void> {
   const ownershipTools = new OwnershipTools({ foundryClient, logger });
 
   const tokenManipulationTools = new TokenManipulationTools({ foundryClient, logger });
-<<<<<<< HEAD
   const actorAttributesTools = new ActorAttributesTools({ foundryClient, logger });
-
   const actorInventoryTools = new ActorInventoryTools({ foundryClient, logger });
-=======
   const tokenControlTools = new TokenControlTools({ foundryClient, logger });
->>>>>>> 83e3eb4 (feat(token-control): extend token manipulation tools for Foundry MCP)
+  const combatTrackerTools = new CombatTrackerTools({ foundryClient, logger });
 
   // Initialize mapgen-style backend components for map generation
   let mapGenerationJobQueue: any = null;
@@ -1322,16 +1316,10 @@ async function startBackend(): Promise<void> {
     ...ownershipTools.getToolDefinitions(),
 
     ...tokenManipulationTools.getToolDefinitions(),
-
-<<<<<<< HEAD
-<<<<<<< HEAD
     ...actorInventoryTools.getToolDefinitions(),
-=======
     ...actorAttributesTools.getToolDefinitions(),
->>>>>>> 9306c74 (feat(actor-attributes): implement actor attributes and effects tools for Foundry MCP)
-=======
     ...tokenControlTools.getToolDefinitions(),
->>>>>>> 83e3eb4 (feat(token-control): extend token manipulation tools for Foundry MCP)
+    ...combatTrackerTools.getToolDefinitions(),
 
     ...mapGenerationTools.getToolDefinitions(),
 
@@ -1720,6 +1708,44 @@ async function startBackend(): Promise<void> {
                 case 'actor:list-effects':
 
                   result = await actorAttributesTools.handleListEffects(args);
+
+                  break;
+
+                // Combat tracker tools
+
+                case 'combat:create':
+
+                  result = await combatTrackerTools.handleCreateCombat(args);
+
+                  break;
+
+                case 'combat:add-combatant':
+
+                  result = await combatTrackerTools.handleAddCombatant(args);
+
+                  break;
+
+                case 'combat:remove-combatant':
+
+                  result = await combatTrackerTools.handleRemoveCombatant(args);
+
+                  break;
+
+                case 'combat:update-initiative':
+
+                  result = await combatTrackerTools.handleUpdateInitiative(args);
+
+                  break;
+
+                case 'combat:next-turn':
+
+                  result = await combatTrackerTools.handleNextTurn(args);
+
+                  break;
+
+                case 'combat:end':
+
+                  result = await combatTrackerTools.handleEndCombat(args);
 
                   break;
 

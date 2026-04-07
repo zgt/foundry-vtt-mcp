@@ -98,6 +98,14 @@ export class QueryHandlers {
     CONFIG.queries[`${modulePrefix}.removeActorEffect`] = this.handleRemoveActorEffect.bind(this);
     CONFIG.queries[`${modulePrefix}.listActorEffects`] = this.handleListActorEffects.bind(this);
 
+    // Combat tracker queries
+    CONFIG.queries[`${modulePrefix}.combat:create`] = this.handleCreateCombat.bind(this);
+    CONFIG.queries[`${modulePrefix}.combat:add-combatant`] = this.handleAddCombatant.bind(this);
+    CONFIG.queries[`${modulePrefix}.combat:remove-combatant`] = this.handleRemoveCombatant.bind(this);
+    CONFIG.queries[`${modulePrefix}.combat:update-initiative`] = this.handleUpdateInitiative.bind(this);
+    CONFIG.queries[`${modulePrefix}.combat:next-turn`] = this.handleNextTurn.bind(this);
+    CONFIG.queries[`${modulePrefix}.combat:end`] = this.handleEndCombat.bind(this);
+
     // Map generation queries (hybrid architecture)
     CONFIG.queries[`${modulePrefix}.generate-map`] = this.handleGenerateMap.bind(this);
     CONFIG.queries[`${modulePrefix}.check-map-status`] = this.handleCheckMapStatus.bind(this);
@@ -1532,6 +1540,142 @@ export class QueryHandlers {
       return await this.dataAccess.selectTokens(data);
     } catch (error) {
       throw new Error(`Failed to select tokens: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle create combat request
+   */
+  private async handleCreateCombat(data: {
+    sceneId?: string;
+    tokenIds?: string[];
+    rollInitiative?: boolean;
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      return await this.dataAccess.createCombat({
+        sceneId: data.sceneId,
+        tokenIds: data.tokenIds,
+        rollInitiative: data.rollInitiative,
+      });
+    } catch (error) {
+      throw new Error(`Failed to create combat: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle add combatant request
+   */
+  private async handleAddCombatant(data: {
+    tokenIds: string[];
+    rollInitiative?: boolean;
+    hidden?: boolean;
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.tokenIds || !Array.isArray(data.tokenIds) || data.tokenIds.length === 0) {
+        throw new Error('tokenIds array is required and must not be empty');
+      }
+
+      return await this.dataAccess.addCombatant({
+        tokenIds: data.tokenIds,
+        rollInitiative: data.rollInitiative,
+        hidden: data.hidden,
+      });
+    } catch (error) {
+      throw new Error(`Failed to add combatant: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle remove combatant request
+   */
+  private async handleRemoveCombatant(data: { combatantIds: string[] }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.combatantIds || !Array.isArray(data.combatantIds) || data.combatantIds.length === 0) {
+        throw new Error('combatantIds array is required and must not be empty');
+      }
+
+      return await this.dataAccess.removeCombatant({ combatantIds: data.combatantIds });
+    } catch (error) {
+      throw new Error(`Failed to remove combatant: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle update initiative request
+   */
+  private async handleUpdateInitiative(data: {
+    updates: Array<{ combatantId: string; initiative?: number }>;
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.updates || !Array.isArray(data.updates) || data.updates.length === 0) {
+        throw new Error('updates array is required and must not be empty');
+      }
+
+      return await this.dataAccess.updateInitiative({ updates: data.updates });
+    } catch (error) {
+      throw new Error(`Failed to update initiative: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle next turn request
+   */
+  private async handleNextTurn(): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+      return await this.dataAccess.nextTurn();
+    } catch (error) {
+      throw new Error(`Failed to advance combat turn: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle end combat request
+   */
+  private async handleEndCombat(): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+      return await this.dataAccess.endCombat();
+    } catch (error) {
+      throw new Error(`Failed to end combat: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
