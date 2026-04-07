@@ -58,6 +58,11 @@ export class QueryHandlers {
     CONFIG.queries[`${modulePrefix}.getJournalContent`] = this.handleGetJournalContent.bind(this);
     CONFIG.queries[`${modulePrefix}.getJournalPageContent`] = this.handleGetJournalPageContent.bind(this);
     CONFIG.queries[`${modulePrefix}.updateJournalContent`] = this.handleUpdateJournalContent.bind(this);
+    CONFIG.queries[`${modulePrefix}.createJournalFolder`] = this.handleCreateJournalFolder.bind(this);
+    CONFIG.queries[`${modulePrefix}.moveJournals`] = this.handleMoveJournals.bind(this);
+    CONFIG.queries[`${modulePrefix}.deleteJournals`] = this.handleDeleteJournals.bind(this);
+    CONFIG.queries[`${modulePrefix}.searchJournalsAdvanced`] = this.handleSearchJournalsAdvanced.bind(this);
+    CONFIG.queries[`${modulePrefix}.duplicateJournal`] = this.handleDuplicateJournal.bind(this);
 
     // Phase 4: Dice roll queries
     CONFIG.queries[`${modulePrefix}.request-player-rolls`] = this.handleRequestPlayerRolls.bind(this);
@@ -630,6 +635,116 @@ export class QueryHandlers {
       return await this.dataAccess.updateJournalContent(updateRequest);
     } catch (error) {
       throw new Error(`Failed to update journal content: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle journal folder creation
+   */
+  async handleCreateJournalFolder(data: { name: string; parentFolderId?: string; color?: string; sorting?: 'a' | 'm' }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.name) {
+        throw new Error('name is required');
+      }
+
+      return await this.dataAccess.createJournalFolder(data);
+    } catch (error) {
+      throw new Error(`Failed to create journal folder: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle moving journal entries
+   */
+  async handleMoveJournals(data: { entryIds: string[]; targetFolderId?: string; sort?: number }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!Array.isArray(data.entryIds) || data.entryIds.length === 0) {
+        throw new Error('entryIds is required and must be a non-empty array');
+      }
+
+      return await this.dataAccess.moveJournals(data);
+    } catch (error) {
+      throw new Error(`Failed to move journals: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle deleting journal entries
+   */
+  async handleDeleteJournals(data: { entryIds: string[]; recursive?: boolean }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!Array.isArray(data.entryIds) || data.entryIds.length === 0) {
+        throw new Error('entryIds is required and must be a non-empty array');
+      }
+
+      return await this.dataAccess.deleteJournals(data);
+    } catch (error) {
+      throw new Error(`Failed to delete journals: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle advanced journal search
+   */
+  async handleSearchJournalsAdvanced(data: { query: string; folderId?: string; includeContent?: boolean; limit?: number }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.query) {
+        throw new Error('query is required');
+      }
+
+      return await this.dataAccess.searchJournalsAdvanced(data);
+    } catch (error) {
+      throw new Error(`Failed to search journals: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle duplicating a journal entry
+   */
+  async handleDuplicateJournal(data: { entryId: string; newName?: string; targetFolderId?: string }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.entryId) {
+        throw new Error('entryId is required');
+      }
+
+      return await this.dataAccess.duplicateJournal(data);
+    } catch (error) {
+      throw new Error(`Failed to duplicate journal: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 

@@ -24,6 +24,8 @@ import { ActorCreationTools } from './tools/actor-creation.js';
 
 import { QuestCreationTools } from './tools/quest-creation.js';
 
+import { JournalAdvancedTools } from './tools/journal-advanced.js';
+
 import { DiceRollTools } from './tools/dice-roll.js';
 
 import { CampaignManagementTools } from './tools/campaign-management.js';
@@ -1074,6 +1076,8 @@ async function startBackend(): Promise<void> {
 
   const questCreationTools = new QuestCreationTools({ foundryClient, logger });
 
+  const journalAdvancedTools = new JournalAdvancedTools({ foundryClient, logger });
+
   const diceRollTools = new DiceRollTools({ foundryClient, logger });
 
   const campaignManagementTools = new CampaignManagementTools(foundryClient, logger);
@@ -1309,6 +1313,8 @@ async function startBackend(): Promise<void> {
 
     ...questCreationTools.getToolDefinitions(),
 
+    ...journalAdvancedTools.getToolDefinitions(),
+
     ...diceRollTools.getToolDefinitions(),
 
     ...campaignManagementTools.getToolDefinitions(),
@@ -1538,6 +1544,36 @@ async function startBackend(): Promise<void> {
                 case 'search-journals':
 
                   result = await questCreationTools.handleSearchJournals(args);
+
+                  break;
+
+                case 'journal:create-folder':
+
+                  result = await journalAdvancedTools.handleCreateFolder(args);
+
+                  break;
+
+                case 'journal:move':
+
+                  result = await journalAdvancedTools.handleMove(args);
+
+                  break;
+
+                case 'journal:delete':
+
+                  result = await journalAdvancedTools.handleDelete(args);
+
+                  break;
+
+                case 'journal:search':
+
+                  result = await journalAdvancedTools.handleSearch(args);
+
+                  break;
+
+                case 'journal:duplicate':
+
+                  result = await journalAdvancedTools.handleDuplicate(args);
 
                   break;
 

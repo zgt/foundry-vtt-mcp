@@ -3377,6 +3377,325 @@ export class FoundryDataAccess {
   }
 
   /**
+   * Create a journal folder, optionally nested.
+   */
+  async createJournalFolder(request: { name: string; parentFolderId?: string; color?: string; sorting?: 'a' | 'm' }): Promise<{ success: boolean; folderId: string; name: string; parentFolderId: string | null; color: string | null; sorting: string }> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', {
+      quantity: 1,
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`Journal folder creation denied: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const folderData: Record<string, any> = {
+        name: request.name,
+        type: 'JournalEntry',
+        sorting: request.sorting || 'a',
+      };
+
+      if (request.parentFolderId) {
+        const parent = game.folders.get(request.parentFolderId);
+        if (!parent) {
+          throw new Error('Parent folder not found');
+        }
+        if (parent.type !== 'JournalEntry') {
+          throw new Error('Parent folder must be a JournalEntry folder');
+        }
+        folderData.folder = request.parentFolderId;
+      }
+
+      if (request.color) {
+        folderData.color = request.color;
+      }
+
+      const folder = await Folder.create(folderData as any);
+      if (!folder) {
+        throw new Error('Failed to create journal folder');
+      }
+
+      this.auditLog('createJournalFolder', request, 'success');
+      return {
+        success: true,
+        folderId: folder.id,
+        name: folder.name || request.name,
+        parentFolderId: folder.folder?.id || null,
+        color: (folder as any).color || request.color || null,
+        sorting: (folder as any).sorting || request.sorting || 'a',
+      };
+    } catch (error) {
+      this.auditLog('createJournalFolder', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  /**
+   * Move journal entries to another folder or root.
+   */
+  async moveJournals(request: { entryIds: string[]; targetFolderId?: string; sort?: number }): Promise<{ success: boolean; movedCount: number; movedIds: string[]; targetFolderId: string | null }> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', {
+      quantity: request.entryIds.length,
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`Journal move denied: ${permissionCheck.reason}`);
+    }
+
+    try {
+      if (request.targetFolderId) {
+        const targetFolder = game.folders.get(request.targetFolderId);
+        if (!targetFolder) {
+          throw new Error('Target folder not found');
+        }
+        if (targetFolder.type !== 'JournalEntry') {
+          throw new Error('Target folder must be a JournalEntry folder');
+        }
+      }
+
+      const entries = request.entryIds
+        .map(id => game.journal.get(id))
+        .filter((entry): entry is any => entry !== undefined && entry !== null);
+
+      if (entries.length === 0) {
+        throw new Error('No valid journal entries found');
+      }
+
+      const updates = entries.map(entry => {
+        const update: Record<string, any> = {
+          _id: entry.id,
+          folder: request.targetFolderId || null,
+        };
+        if (typeof request.sort === 'number') {
+          update.sort = request.sort;
+        }
+        return update;
+      });
+
+      await JournalEntry.updateDocuments(updates);
+
+      const movedIds = entries.map(entry => entry.id);
+      this.auditLog('moveJournals', request, 'success');
+      return {
+        success: true,
+        movedCount: movedIds.length,
+        movedIds,
+        targetFolderId: request.targetFolderId || null,
+      };
+    } catch (error) {
+      this.auditLog('moveJournals', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  /**
+   * Delete journal entries permanently.
+   */
+  async deleteJournals(request: { entryIds: string[]; recursive?: boolean }): Promise<{ success: boolean; deletedCount: number; deletedIds: string[] }> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('deleteToken', {
+      quantity: request.entryIds.length,
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`Journal deletion denied: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const entries = request.entryIds
+        .map(id => game.journal.get(id))
+        .filter((entry): entry is any => entry !== undefined && entry !== null);
+
+      if (entries.length === 0) {
+        throw new Error('No valid journal entries found');
+      }
+
+      const deletedIds = entries.map(entry => entry.id);
+      await JournalEntry.deleteDocuments(deletedIds);
+
+      this.auditLog('deleteJournals', request, 'success');
+      return {
+        success: true,
+        deletedCount: deletedIds.length,
+        deletedIds,
+      };
+    } catch (error) {
+      this.auditLog('deleteJournals', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  /**
+   * Search journals by title, page name, and optionally page content.
+   */
+  async searchJournalsAdvanced(request: { query: string; folderId?: string; includeContent?: boolean; limit?: number }): Promise<{ success: boolean; query: string; totalMatches: number; results: Array<{ entryId: string; name: string; folder: string; matches: Array<{ field: string; snippet: string }>; matchCount: number }> }> {
+    this.validateFoundryState();
+
+    try {
+      let entries = game.journal.contents as any[];
+
+      if (request.folderId) {
+        const folder = game.folders.get(request.folderId);
+        if (!folder) {
+          throw new Error('Folder not found');
+        }
+        entries = entries.filter((entry: any) => entry.folder?.id === request.folderId);
+      }
+
+      const query = request.query.toLowerCase();
+      const results: Array<{ entryId: string; name: string; folder: string; matches: Array<{ field: string; snippet: string }>; matchCount: number }> = [];
+
+      for (const entry of entries) {
+        const matches: Array<{ field: string; snippet: string }> = [];
+
+        if ((entry.name || '').toLowerCase().includes(query)) {
+          matches.push({ field: 'name', snippet: this.getJournalSearchSnippet(entry.name || '', request.query) });
+        }
+
+        const pages = entry.pages ? Array.from(entry.pages) : [];
+        for (const page of pages) {
+          const pageName = (page as any).name || '';
+          if (pageName.toLowerCase().includes(query)) {
+            matches.push({ field: `page:${pageName}`, snippet: this.getJournalSearchSnippet(pageName, request.query) });
+          }
+
+          if (request.includeContent !== false && (page as any).type === 'text') {
+            const htmlContent = (page as any).text?.content || '';
+            const textContent = this.stripHtml(htmlContent);
+            if (textContent.toLowerCase().includes(query)) {
+              matches.push({
+                field: `page:${pageName}:content`,
+                snippet: this.getJournalSearchSnippet(textContent, request.query, 100),
+              });
+            }
+          }
+        }
+
+        if (matches.length > 0) {
+          results.push({
+            entryId: entry.id,
+            name: entry.name || '',
+            folder: entry.folder?.name || 'Root',
+            matches,
+            matchCount: matches.length,
+          });
+        }
+      }
+
+      results.sort((a, b) => b.matchCount - a.matchCount || a.name.localeCompare(b.name));
+      const limit = request.limit || 20;
+
+      return {
+        success: true,
+        query: request.query,
+        totalMatches: results.length,
+        results: results.slice(0, limit),
+      };
+    } catch (error) {
+      this.auditLog('searchJournalsAdvanced', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  /**
+   * Duplicate an existing journal entry with all pages.
+   */
+  async duplicateJournal(request: { entryId: string; newName?: string; targetFolderId?: string }): Promise<{ success: boolean; originalId: string; newId: string; newName: string; targetFolderId: string | null }> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', {
+      quantity: 1,
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`Journal duplication denied: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const source = game.journal.get(request.entryId);
+      if (!source) {
+        throw new Error('Journal entry not found');
+      }
+
+      if (request.targetFolderId) {
+        const targetFolder = game.folders.get(request.targetFolderId);
+        if (!targetFolder) {
+          throw new Error('Target folder not found');
+        }
+        if (targetFolder.type !== 'JournalEntry') {
+          throw new Error('Target folder must be a JournalEntry folder');
+        }
+      }
+
+      const entryData: Record<string, any> = source.toObject();
+      delete entryData._id;
+      entryData.name = request.newName || `${source.name} (Copy)`;
+      entryData.folder = request.targetFolderId ?? source.folder?.id ?? null;
+
+      if (source.pages) {
+        entryData.pages = source.pages.map((page: any) => {
+          const pageData = page.toObject();
+          delete pageData._id;
+          return pageData;
+        });
+      }
+
+      const newEntry = await JournalEntry.create(entryData as any);
+      if (!newEntry) {
+        throw new Error('Failed to duplicate journal entry');
+      }
+
+      this.auditLog('duplicateJournal', request, 'success');
+      return {
+        success: true,
+        originalId: request.entryId,
+        newId: newEntry.id,
+        newName: newEntry.name || entryData.name,
+        targetFolderId: entryData.folder || null,
+      };
+    } catch (error) {
+      this.auditLog('duplicateJournal', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  private stripHtml(html: string): string {
+    if (!html) return '';
+
+    if (typeof document !== 'undefined') {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      return tmp.textContent || tmp.innerText || '';
+    }
+
+    return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  private getJournalSearchSnippet(text: string, query: string, length: number = 50): string {
+    const lowerText = text.toLowerCase();
+    const lowerQuery = query.toLowerCase();
+    const index = lowerText.indexOf(lowerQuery);
+
+    if (index === -1) {
+      return text.substring(0, length);
+    }
+
+    const half = Math.floor(length / 2);
+    const start = Math.max(0, index - half);
+    const end = Math.min(text.length, index + query.length + half);
+
+    let snippet = text.substring(start, end).trim();
+    if (start > 0) snippet = `...${snippet}`;
+    if (end < text.length) snippet = `${snippet}...`;
+    return snippet;
+  }
+
+  /**
    * Create actors from compendium entries with custom names
    */
   async createActorFromCompendium(request: ActorCreationRequest): Promise<ActorCreationResult> {
