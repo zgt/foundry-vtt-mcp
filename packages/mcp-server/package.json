@@ -6,7 +6,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "npm -w @foundry-mcp/shared run build && tsc",
+    "build": "pnpm --filter @foundry-mcp/shared build && tsc",
     "build:bundle": "tsc && esbuild dist/index.js --bundle --platform=node --target=node18 --outfile=dist/index.bundle.cjs --format=cjs --define:import.meta.url='\"bundled\"' && esbuild dist/backend.js --bundle --platform=node --target=node18 --outfile=dist/backend.bundle.cjs --format=cjs --define:import.meta.url='\"bundled\"'",
     "dev": "tsc --watch",
     "start": "node dist/index.js",
@@ -19,7 +19,7 @@
     "lint:fix": "eslint src --ext .ts --fix"
   },
   "dependencies": {
-    "@foundry-mcp/shared": "*",
+    "@foundry-mcp/shared": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.7.0",
     "axios": "^1.6.0",
     "better-sqlite3": "^11.0.0",

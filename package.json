@@ -8,13 +8,13 @@
     "shared"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace=packages/mcp-server",
-    "build": "npm run build --workspaces --if-present",
-    "build:foundry": "npm run build --workspace=packages/foundry-module",
-    "build:server": "npm run build --workspace=packages/mcp-server",
-    "build:shared": "npm run build --workspace=shared",
-    "bundle:server": "npm run build:bundle --workspace=packages/mcp-server",
-    "build:release": "npm run build:shared && npm run build:server && npm run bundle:server && npm run build:foundry",
+    "dev": "pnpm --filter ./packages/mcp-server dev",
+    "build": "pnpm -r --if-present build",
+    "build:foundry": "pnpm --filter ./packages/foundry-module build",
+    "build:server": "pnpm --filter ./packages/mcp-server build",
+    "build:shared": "pnpm --filter ./shared build",
+    "bundle:server": "pnpm --filter ./packages/mcp-server build:bundle",
+    "build:release": "pnpm build:shared && pnpm build:server && pnpm bundle:server && pnpm build:foundry",
     "installer:stage": "node installer/build-nsis.js --skip-download --skip-nsis",
     "test": "npm run test --workspaces --if-present",
     "lint": "eslint . --ext .ts,.js",
@@ -64,5 +64,6 @@
   ],
   "dependencies": {
     "@primno/dpapi": "^2.0.1"
-  }
+  },
+  "packageManager": "pnpm@10.33.0"
 }
