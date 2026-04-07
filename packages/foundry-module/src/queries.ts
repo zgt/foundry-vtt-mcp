@@ -85,6 +85,10 @@ export class QueryHandlers {
     CONFIG.queries[`${modulePrefix}.getTokenDetails`] = this.handleGetTokenDetails.bind(this);
     CONFIG.queries[`${modulePrefix}.toggleTokenCondition`] = this.handleToggleTokenCondition.bind(this);
     CONFIG.queries[`${modulePrefix}.getAvailableConditions`] = this.handleGetAvailableConditions.bind(this);
+    CONFIG.queries[`${modulePrefix}.delete-multiple-tokens`] = this.handleDeleteMultipleTokens.bind(this);
+    CONFIG.queries[`${modulePrefix}.toggle-token-visibility`] = this.handleToggleTokenVisibility.bind(this);
+    CONFIG.queries[`${modulePrefix}.update-token-bar`] = this.handleUpdateTokenBar.bind(this);
+    CONFIG.queries[`${modulePrefix}.select-tokens`] = this.handleSelectTokens.bind(this);
 
     // Actor attributes and effects queries
     CONFIG.queries[`${modulePrefix}.updateActorAttributes`] = this.handleUpdateActorAttributes.bind(this);
@@ -1427,6 +1431,107 @@ export class QueryHandlers {
       return await this.dataAccess.getAvailableConditions();
     } catch (error) {
       throw new Error(`Failed to get available conditions: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle bulk token deletion request
+   */
+  private async handleDeleteMultipleTokens(data: { tokenIds: string[]; sceneId?: string }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.tokenIds || !Array.isArray(data.tokenIds) || data.tokenIds.length === 0) {
+        throw new Error('tokenIds array is required and must not be empty');
+      }
+
+      return await this.dataAccess.deleteMultipleTokens(data);
+    } catch (error) {
+      throw new Error(`Failed to delete multiple tokens: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle token visibility toggle request
+   */
+  private async handleToggleTokenVisibility(data: { tokenIds: string[]; visible?: boolean }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.tokenIds || !Array.isArray(data.tokenIds) || data.tokenIds.length === 0) {
+        throw new Error('tokenIds array is required and must not be empty');
+      }
+
+      return await this.dataAccess.toggleTokenVisibility(data);
+    } catch (error) {
+      throw new Error(`Failed to toggle token visibility: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle token bar update request
+   */
+  private async handleUpdateTokenBar(data: {
+    tokenId: string;
+    bar: 'bar1' | 'bar2';
+    attribute?: string;
+    value?: number;
+    max?: number;
+    visible?: boolean;
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.tokenId) {
+        throw new Error('tokenId is required');
+      }
+      if (data.bar !== 'bar1' && data.bar !== 'bar2') {
+        throw new Error('bar must be either "bar1" or "bar2"');
+      }
+      if (data.attribute === undefined && data.value === undefined && data.max === undefined && data.visible === undefined) {
+        throw new Error('At least one of attribute, value, max, or visible must be provided');
+      }
+
+      return await this.dataAccess.updateTokenBar(data);
+    } catch (error) {
+      throw new Error(`Failed to update token bar: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle token selection request
+   */
+  private async handleSelectTokens(data: { tokenIds: string[]; replace?: boolean }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.tokenIds || !Array.isArray(data.tokenIds) || data.tokenIds.length === 0) {
+        throw new Error('tokenIds array is required and must not be empty');
+      }
+
+      return await this.dataAccess.selectTokens(data);
+    } catch (error) {
+      throw new Error(`Failed to select tokens: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 

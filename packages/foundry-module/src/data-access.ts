@@ -5765,12 +5765,40 @@ export class FoundryDataAccess {
         throw new Error(`Token ${data.tokenId} not found in current scene`);
       }
 
-      // Filter out undefined values
-      const cleanUpdates = Object.fromEntries(
-        Object.entries(data.updates).filter(([_, v]) => v !== undefined)
-      );
+      const allowedUpdates = [
+        'hidden',
+        'width',
+        'height',
+        'x',
+        'y',
+        'elevation',
+        'rotation',
+        'disposition',
+        'name',
+        'alpha',
+        'lockRotation',
+        'lockMovement',
+      ];
 
-      // Apply updates
+      const cleanUpdates: Record<string, any> = {};
+
+      for (const key of allowedUpdates) {
+        if (data.updates[key] !== undefined) {
+          cleanUpdates[key] = data.updates[key];
+        }
+      }
+
+      if (data.updates.bar1 !== undefined) {
+        cleanUpdates.bar1 = data.updates.bar1;
+      }
+      if (data.updates.bar2 !== undefined) {
+        cleanUpdates.bar2 = data.updates.bar2;
+      }
+
+      if (Object.keys(cleanUpdates).length === 0) {
+        throw new Error('No valid token updates were provided');
+      }
+
       await token.update(cleanUpdates);
 
       this.auditLog('updateToken', { tokenId: data.tokenId, updates: cleanUpdates }, 'success');
@@ -5793,7 +5821,66 @@ export class FoundryDataAccess {
   async deleteTokens(data: { tokenIds: string[] }): Promise<any> {
     this.validateFoundryState();
 
-    // Use permission system
+    return this.deleteMultipleTokens({ tokenIds: data.tokenIds });
+  }
+
+  /**
+   * Delete multiple tokens, optionally from a specific scene
+   */
+  async deleteMultipleTokens(data: { tokenIds: string[]; sceneId?: string }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      targetIds: data.tokenIds,
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const scene = data.sceneId
+        ? (game.scenes as any).get(data.sceneId)
+        : (game.scenes as any).current;
+      if (!scene) {
+        throw new Error(data.sceneId ? `Scene ${data.sceneId} not found` : 'No active scene found');
+      }
+
+      const existingTokens = data.tokenIds
+        .map(tokenId => scene.tokens.get(tokenId))
+        .filter((token: any) => token !== undefined);
+
+      const tokenIdsToDelete = existingTokens.map((token: any) => token.id);
+      if (tokenIdsToDelete.length > 0) {
+        await scene.deleteEmbeddedDocuments('Token', tokenIdsToDelete);
+      }
+
+      const failed = data.tokenIds.filter(tokenId => !tokenIdsToDelete.includes(tokenId));
+
+      this.auditLog('deleteMultipleTokens', {
+        tokenIds: data.tokenIds,
+        sceneId: scene.id,
+        deletedCount: tokenIdsToDelete.length,
+      }, 'success');
+
+      return {
+        success: true,
+        sceneId: scene.id,
+        deletedCount: tokenIdsToDelete.length,
+        failed,
+      };
+    } catch (error) {
+      this.auditLog('deleteMultipleTokens', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to delete multiple tokens: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Toggle or force token visibility
+   */
+  async toggleTokenVisibility(data: { tokenIds: string[]; visible?: boolean }): Promise<any> {
+    this.validateFoundryState();
+
     const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
       targetIds: data.tokenIds,
     });
@@ -5808,34 +5895,167 @@ export class FoundryDataAccess {
         throw new Error('No active scene found');
       }
 
-      const deletedTokens: string[] = [];
-      const failedTokens: string[] = [];
+      const results: Array<{ tokenId: string; hidden: boolean; visible: boolean }> = [];
+      const missingIds: string[] = [];
 
       for (const tokenId of data.tokenIds) {
-        try {
-          const token = scene.tokens.get(tokenId);
-          if (token) {
-            await token.delete();
-            deletedTokens.push(tokenId);
-          } else {
-            failedTokens.push(tokenId);
-          }
-        } catch (error) {
-          failedTokens.push(tokenId);
+        const token = scene.tokens.get(tokenId);
+        if (!token) {
+          missingIds.push(tokenId);
+          continue;
         }
+
+        const hidden = data.visible !== undefined ? !data.visible : !token.hidden;
+        await token.update({ hidden });
+        results.push({ tokenId, hidden, visible: !hidden });
       }
 
-      this.auditLog('deleteTokens', { tokenIds: data.tokenIds, deletedCount: deletedTokens.length }, 'success');
+      this.auditLog('toggleTokenVisibility', { tokenIds: data.tokenIds, visible: data.visible }, 'success');
 
       return {
         success: true,
-        deletedCount: deletedTokens.length,
-        deletedTokens,
-        failedTokens: failedTokens.length > 0 ? failedTokens : undefined
+        results,
+        missingIds,
       };
     } catch (error) {
-      this.auditLog('deleteTokens', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
-      throw new Error(`Failed to delete tokens: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      this.auditLog('toggleTokenVisibility', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to toggle token visibility: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Update a token resource bar
+   */
+  async updateTokenBar(data: {
+    tokenId: string;
+    bar: 'bar1' | 'bar2';
+    attribute?: string;
+    value?: number;
+    max?: number;
+    visible?: boolean;
+  }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      targetIds: [data.tokenId],
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const scene = (game.scenes as any).current;
+      if (!scene) {
+        throw new Error('No active scene found');
+      }
+
+      const token = scene.tokens.get(data.tokenId);
+      if (!token) {
+        throw new Error(`Token ${data.tokenId} not found in current scene`);
+      }
+
+      const updateData: Record<string, any> = {};
+      if (data.attribute !== undefined) {
+        updateData[`${data.bar}.attribute`] = data.attribute;
+      }
+      if (data.value !== undefined) {
+        updateData[`${data.bar}.value`] = data.value;
+      }
+      if (data.max !== undefined) {
+        updateData[`${data.bar}.max`] = data.max;
+      }
+      if (data.visible !== undefined) {
+        updateData[`${data.bar}.visible`] = data.visible;
+      }
+
+      if (Object.keys(updateData).length === 0) {
+        throw new Error('No bar updates were provided');
+      }
+
+      await token.update(updateData);
+
+      const updatedToken = scene.tokens.get(data.tokenId);
+      const barData = updatedToken ? updatedToken[data.bar] : undefined;
+
+      this.auditLog('updateTokenBar', { tokenId: data.tokenId, bar: data.bar, updateData }, 'success');
+
+      return {
+        success: true,
+        tokenId: data.tokenId,
+        bar: data.bar,
+        newValues: {
+          attribute: data.attribute ?? barData?.attribute,
+          value: data.value ?? barData?.value,
+          max: data.max ?? barData?.max,
+          visible: data.visible ?? barData?.visible,
+        },
+      };
+    } catch (error) {
+      this.auditLog('updateTokenBar', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to update token bar: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Select tokens on the current canvas
+   */
+  async selectTokens(data: { tokenIds: string[]; replace?: boolean }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      targetIds: data.tokenIds,
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const scene = (game.scenes as any).current;
+      if (!scene) {
+        throw new Error('No active scene found');
+      }
+      if (!(globalThis as any).canvas?.tokens) {
+        throw new Error('Token canvas is not available');
+      }
+
+      const replace = data.replace !== false;
+      const controlledTokens = ((globalThis as any).canvas.tokens.controlled || []) as any[];
+      if (replace) {
+        controlledTokens.forEach(token => {
+          if (!data.tokenIds.includes(token.id)) {
+            token.release();
+          }
+        });
+      }
+
+      const selectedIds: string[] = [];
+      const missingIds: string[] = [];
+
+      for (const tokenId of data.tokenIds) {
+        const tokenDoc = scene.tokens.get(tokenId);
+        const tokenObject = (globalThis as any).canvas.tokens.get(tokenId) || tokenDoc?.object;
+        if (!tokenDoc || !tokenObject) {
+          missingIds.push(tokenId);
+          continue;
+        }
+
+        tokenObject.control({ releaseOthers: false });
+        selectedIds.push(tokenId);
+      }
+
+      this.auditLog('selectTokens', { tokenIds: data.tokenIds, replace }, 'success');
+
+      return {
+        success: true,
+        selectedCount: selectedIds.length,
+        selectedIds,
+        missingIds,
+      };
+    } catch (error) {
+      this.auditLog('selectTokens', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to select tokens: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 

@@ -33,9 +33,13 @@ import { OwnershipTools } from './tools/ownership.js';
 import { MapGenerationTools } from './tools/map-generation.js';
 
 import { TokenManipulationTools } from './tools/token-manipulation.js';
+<<<<<<< HEAD
 import { ActorAttributesTools } from './tools/actor-attributes.js';
 
 import { ActorInventoryTools } from './tools/actor-inventory.js';
+=======
+import { TokenControlTools } from './tools/token-control.js';
+>>>>>>> 83e3eb4 (feat(token-control): extend token manipulation tools for Foundry MCP)
 
 import { DSA5CharacterCreator } from './systems/dsa5/character-creator.js';
 
@@ -1080,9 +1084,13 @@ async function startBackend(): Promise<void> {
   const ownershipTools = new OwnershipTools({ foundryClient, logger });
 
   const tokenManipulationTools = new TokenManipulationTools({ foundryClient, logger });
+<<<<<<< HEAD
   const actorAttributesTools = new ActorAttributesTools({ foundryClient, logger });
 
   const actorInventoryTools = new ActorInventoryTools({ foundryClient, logger });
+=======
+  const tokenControlTools = new TokenControlTools({ foundryClient, logger });
+>>>>>>> 83e3eb4 (feat(token-control): extend token manipulation tools for Foundry MCP)
 
   // Initialize mapgen-style backend components for map generation
   let mapGenerationJobQueue: any = null;
@@ -1316,10 +1324,14 @@ async function startBackend(): Promise<void> {
     ...tokenManipulationTools.getToolDefinitions(),
 
 <<<<<<< HEAD
+<<<<<<< HEAD
     ...actorInventoryTools.getToolDefinitions(),
 =======
     ...actorAttributesTools.getToolDefinitions(),
 >>>>>>> 9306c74 (feat(actor-attributes): implement actor attributes and effects tools for Foundry MCP)
+=======
+    ...tokenControlTools.getToolDefinitions(),
+>>>>>>> 83e3eb4 (feat(token-control): extend token manipulation tools for Foundry MCP)
 
     ...mapGenerationTools.getToolDefinitions(),
 
@@ -1615,7 +1627,38 @@ async function startBackend(): Promise<void> {
 
                   break;
 
-<<<<<<< HEAD
+                // Token control tools
+
+                case 'token:update':
+
+                  result = await tokenControlTools.handleUpdateToken(args);
+
+                  break;
+
+                case 'token:delete-multiple':
+
+                  result = await tokenControlTools.handleDeleteMultiple(args);
+
+                  break;
+
+                case 'token:toggle-visibility':
+
+                  result = await tokenControlTools.handleToggleVisibility(args);
+
+                  break;
+
+                case 'token:update-bar':
+
+                  result = await tokenControlTools.handleUpdateBar(args);
+
+                  break;
+
+                case 'token:select':
+
+                  result = await tokenControlTools.handleSelectTokens(args);
+
+                  break;
+
                 // Actor inventory tools
 
                 case 'actor:add-item':
