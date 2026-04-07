@@ -52,6 +52,9 @@ import { LevelUpTools } from './tools/level-up.js';
 
 import { MacroTools } from './tools/macros.js';
 
+import { EventStreamManager } from './event-stream.js';
+import { EventTools } from './tools/events.js';
+
 import { DSA5CharacterCreator } from './systems/dsa5/character-creator.js';
 
 const CONTROL_HOST = '127.0.0.1';
@@ -1114,6 +1117,9 @@ async function startBackend(): Promise<void> {
 
   const macroTools = new MacroTools({ foundryClient, logger });
 
+  const eventStreamManager = new EventStreamManager(logger);
+  const eventTools = new EventTools({ eventStreamManager, logger });
+
   // Initialize mapgen-style backend components for map generation
   let mapGenerationJobQueue: any = null;
   let mapGenerationComfyUIClient: any = null;
@@ -1323,6 +1329,21 @@ async function startBackend(): Promise<void> {
     backendComfyUIHandlers: (globalThis as any).backendComfyUIHandlers
   });
 
+  (globalThis as any).backendEventHandlers = {
+    handleFoundryEvent: async (event: any) => {
+      await eventStreamManager.handleFoundryEvent(event);
+      try {
+        foundryClient.sendMessage({
+          type: 'event-ack',
+          id: event?.id,
+          timestamp: Date.now(),
+        });
+      } catch {
+        // best-effort ack only
+      }
+    }
+  };
+
   const allTools = [
 
     ...characterTools.getToolDefinitions(),
@@ -1362,6 +1383,8 @@ async function startBackend(): Promise<void> {
     ...levelUpTools.getToolDefinitions(),
 
     ...macroTools.getToolDefinitions(),
+
+    ...eventTools.getToolDefinitions(),
 
     ...mapGenerationTools.getToolDefinitions(),
 
@@ -2004,6 +2027,24 @@ async function startBackend(): Promise<void> {
                 case 'macro:delete':
 
                   result = await macroTools.handleDeleteMacro(args);
+
+                  break;
+
+                case 'events:subscribe':
+
+                  result = await eventTools.handleSubscribe(args);
+
+                  break;
+
+                case 'events:unsubscribe':
+
+                  result = await eventTools.handleUnsubscribe(args);
+
+                  break;
+
+                case 'events:list':
+
+                  result = await eventTools.handleList();
 
                   break;
 

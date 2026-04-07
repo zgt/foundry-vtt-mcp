@@ -240,6 +240,24 @@ export class FoundryConnector {
       return;
     }
 
+    if (message.type === 'foundry-event') {
+      const eventHandlers = (globalThis as any).backendEventHandlers;
+      if (eventHandlers?.handleFoundryEvent) {
+        try {
+          await eventHandlers.handleFoundryEvent(message.data);
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          this.logger.error('Failed to handle foundry event', {
+            type: message.data?.type,
+            error: errorMessage,
+          });
+        }
+      } else {
+        this.logger.debug('Received foundry event without backend handler', { type: message.data?.type });
+      }
+      return;
+    }
+
     const comfyHandlers = (globalThis as any).backendComfyUIHandlers;
     if (comfyHandlers?.handleMessage) {
       this.logger.debug('Routing message to backend ComfyUI handlers', { type: message.type });

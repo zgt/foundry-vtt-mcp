@@ -4,6 +4,7 @@ import { QueryHandlers } from './queries.js';
 import { ModuleSettings } from './settings.js';
 import { CampaignHooks } from './campaign-hooks.js';
 import { ComfyUIManager } from './comfyui-manager.js';
+import { EventHooks } from './event-hooks.js';
 // Connection control now handled through settings menu
 
 /**
@@ -13,6 +14,7 @@ class FoundryMCPBridge {
   private settings: ModuleSettings;
   private queryHandlers: QueryHandlers;
   private campaignHooks: CampaignHooks;
+  private eventHooks: EventHooks | null = null;
   public comfyuiManager: ComfyUIManager;
   private socketBridge: SocketBridge | null = null;
   private isInitialized = false;
@@ -180,6 +182,8 @@ class FoundryMCPBridge {
       // Create and connect socket bridge
       this.socketBridge = new SocketBridge(config);
       await this.socketBridge.connect();
+      this.eventHooks = new EventHooks(this.socketBridge);
+      this.eventHooks.register();
 
       // Log connection details for debugging
       const connectionInfo = this.socketBridge.getConnectionInfo();
@@ -251,6 +255,8 @@ class FoundryMCPBridge {
       // Stop heartbeat monitoring
       this.stopHeartbeat();
 
+      this.eventHooks?.unregister();
+      this.eventHooks = null;
       this.socketBridge.disconnect();
       this.socketBridge = null;
 
@@ -466,6 +472,8 @@ class FoundryMCPBridge {
     console.log(`[${MODULE_ID}] Cleaning up...`);
 
     await this.stop();
+    this.eventHooks?.unregister();
+    this.eventHooks = null;
     this.queryHandlers.unregisterHandlers();
     this.campaignHooks.unregister();
     

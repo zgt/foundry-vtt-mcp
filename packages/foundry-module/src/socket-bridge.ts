@@ -209,6 +209,8 @@ export class SocketBridge {
         await this.handleJobCompleted(message.data);
       } else if (message.type === 'map-generation-progress') {
         this.handleProgressUpdate(message.data);
+      } else if (message.type === 'event-ack') {
+        this.log(`Received event ack: ${message.id || 'unknown'}`);
       }
     } catch (error) {
       console.error(`[foundry-mcp-bridge] ERROR in handleMessage:`, error);
@@ -492,6 +494,14 @@ export class SocketBridge {
       type: event,
       data: data,
       timestamp: Date.now()
+    });
+  }
+
+  emitFoundryEvent(event: any): void {
+    this.sendMessage({
+      type: 'foundry-event',
+      data: event,
+      timestamp: Date.now(),
     });
   }
 
