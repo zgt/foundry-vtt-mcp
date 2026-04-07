@@ -41,6 +41,12 @@ export class QueryHandlers {
     CONFIG.queries[`${modulePrefix}.getActiveScene`] = this.handleGetActiveScene.bind(this);
     CONFIG.queries[`${modulePrefix}.list-scenes`] = this.handleListScenes.bind(this);
     CONFIG.queries[`${modulePrefix}.switch-scene`] = this.handleSwitchScene.bind(this);
+    CONFIG.queries[`${modulePrefix}.createScene`] = this.handleCreateScene.bind(this);
+    CONFIG.queries[`${modulePrefix}.updateScene`] = this.handleUpdateScene.bind(this);
+    CONFIG.queries[`${modulePrefix}.deleteScene`] = this.handleDeleteScene.bind(this);
+    CONFIG.queries[`${modulePrefix}.duplicateScene`] = this.handleDuplicateScene.bind(this);
+    CONFIG.queries[`${modulePrefix}.addTokenToScene`] = this.handleAddTokenToScene.bind(this);
+    CONFIG.queries[`${modulePrefix}.configureLights`] = this.handleConfigureLights.bind(this);
 
     // World queries
     CONFIG.queries[`${modulePrefix}.getWorldInfo`] = this.handleGetWorldInfo.bind(this);
@@ -1143,6 +1149,160 @@ export class QueryHandlers {
       return await this.dataAccess.switchScene(data);
     } catch (error) {
       throw new Error(`Failed to switch scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle create scene request
+   */
+  private async handleCreateScene(data: { name: string; options?: Record<string, any> }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.name || typeof data.name !== 'string') {
+        throw new Error('name is required and must be a string');
+      }
+
+      return await this.dataAccess.createScene(data);
+    } catch (error) {
+      throw new Error(`Failed to create scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle update scene request
+   */
+  private async handleUpdateScene(data: { sceneId: string; updates: Record<string, any> }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.sceneId) {
+        throw new Error('sceneId is required');
+      }
+      if (!data.updates || typeof data.updates !== 'object') {
+        throw new Error('updates object is required');
+      }
+
+      return await this.dataAccess.updateScene(data);
+    } catch (error) {
+      throw new Error(`Failed to update scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle delete scene request
+   */
+  private async handleDeleteScene(data: { sceneId: string; confirm?: boolean }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.sceneId) {
+        throw new Error('sceneId is required');
+      }
+
+      return await this.dataAccess.deleteScene(data);
+    } catch (error) {
+      throw new Error(`Failed to delete scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle duplicate scene request
+   */
+  private async handleDuplicateScene(data: { sceneId: string; newName?: string }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.sceneId) {
+        throw new Error('sceneId is required');
+      }
+
+      return await this.dataAccess.duplicateScene(data);
+    } catch (error) {
+      throw new Error(`Failed to duplicate scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle add token to scene request
+   */
+  private async handleAddTokenToScene(data: {
+    sceneId: string;
+    actorId: string;
+    position: { x: number; y: number };
+    options?: { hidden?: boolean; elevation?: number; size?: number };
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.sceneId) {
+        throw new Error('sceneId is required');
+      }
+      if (!data.actorId) {
+        throw new Error('actorId is required');
+      }
+      if (typeof data.position?.x !== 'number' || typeof data.position?.y !== 'number') {
+        throw new Error('position.x and position.y are required and must be numbers');
+      }
+
+      return await this.dataAccess.addTokenToScene(data);
+    } catch (error) {
+      throw new Error(`Failed to add token to scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle configure lights request
+   */
+  private async handleConfigureLights(data: {
+    sceneId: string;
+    action: 'add' | 'update' | 'remove';
+    lightId?: string;
+    lightData?: Record<string, any>;
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.sceneId) {
+        throw new Error('sceneId is required');
+      }
+      if (!data.action) {
+        throw new Error('action is required');
+      }
+
+      return await this.dataAccess.configureLights(data);
+    } catch (error) {
+      throw new Error(`Failed to configure lights: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 

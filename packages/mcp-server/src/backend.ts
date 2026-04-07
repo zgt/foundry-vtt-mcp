@@ -40,6 +40,8 @@ import { ActorInventoryTools } from './tools/actor-inventory.js';
 import { TokenControlTools } from './tools/token-control.js';
 import { CombatTrackerTools } from './tools/combat-tracker.js';
 
+import { SceneManagementTools } from './tools/scene-management.js';
+
 import { DSA5CharacterCreator } from './systems/dsa5/character-creator.js';
 
 const CONTROL_HOST = '127.0.0.1';
@@ -1090,6 +1092,8 @@ async function startBackend(): Promise<void> {
   const tokenControlTools = new TokenControlTools({ foundryClient, logger });
   const combatTrackerTools = new CombatTrackerTools({ foundryClient, logger });
 
+  const sceneManagementTools = new SceneManagementTools({ foundryClient, logger });
+
   // Initialize mapgen-style backend components for map generation
   let mapGenerationJobQueue: any = null;
   let mapGenerationComfyUIClient: any = null;
@@ -1326,6 +1330,8 @@ async function startBackend(): Promise<void> {
     ...actorAttributesTools.getToolDefinitions(),
     ...tokenControlTools.getToolDefinitions(),
     ...combatTrackerTools.getToolDefinitions(),
+
+    ...sceneManagementTools.getToolDefinitions(),
 
     ...mapGenerationTools.getToolDefinitions(),
 
@@ -1782,6 +1788,44 @@ async function startBackend(): Promise<void> {
                 case 'combat:end':
 
                   result = await combatTrackerTools.handleEndCombat(args);
+
+                  break;
+
+                // Scene management tools
+
+                case 'scene:create':
+
+                  result = await sceneManagementTools.handleCreateScene(args);
+
+                  break;
+
+                case 'scene:update':
+
+                  result = await sceneManagementTools.handleUpdateScene(args);
+
+                  break;
+
+                case 'scene:delete':
+
+                  result = await sceneManagementTools.handleDeleteScene(args);
+
+                  break;
+
+                case 'scene:duplicate':
+
+                  result = await sceneManagementTools.handleDuplicateScene(args);
+
+                  break;
+
+                case 'scene:add-token':
+
+                  result = await sceneManagementTools.handleAddToken(args);
+
+                  break;
+
+                case 'scene:configure-lights':
+
+                  result = await sceneManagementTools.handleConfigureLights(args);
 
                   break;
 

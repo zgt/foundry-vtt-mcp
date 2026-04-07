@@ -337,6 +337,22 @@ interface InitiativeUpdateRequest {
   }>;
 }
 
+interface SceneMutationOptions {
+  width?: number;
+  height?: number;
+  gridSize?: number;
+  gridType?: number;
+  backgroundColor?: string;
+  backgroundImage?: string;
+  padding?: number;
+  tokenVision?: boolean;
+  fogExploration?: boolean;
+  globalLight?: boolean;
+  darkness?: number;
+  navigation?: boolean;
+  name?: string;
+}
+
 /**
  * Persistent Enhanced Creature Index System
  * Stores pre-computed creature data in JSON file within Foundry world directory for instant filtering
@@ -5497,6 +5513,378 @@ export class FoundryDataAccess {
       console.warn(`[${this.moduleId}] Failed to create folder "${folderName}":`, error);
       // Return null so items are created without folders rather than failing
       return null;
+    }
+  }
+
+  /**
+   * Create a new scene
+   */
+  async createScene(request: { name: string; options?: SceneMutationOptions }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene');
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const opts = request.options || {};
+      const sceneData: Record<string, any> = {
+        name: request.name,
+        width: opts.width ?? 3000,
+        height: opts.height ?? 2000,
+        padding: opts.padding ?? 0.25,
+        backgroundColor: opts.backgroundColor || '#999999',
+        grid: {
+          type: opts.gridType ?? 1,
+          size: opts.gridSize ?? 100,
+          color: '#000000',
+          alpha: 0.2,
+          distance: 5,
+          units: 'ft',
+        },
+        tokenVision: opts.tokenVision ?? true,
+        fogExploration: opts.fogExploration ?? true,
+        globalLight: opts.globalLight ?? false,
+        darkness: opts.darkness ?? 0,
+        navigation: opts.navigation ?? true,
+        active: false,
+      };
+
+      if (opts.backgroundImage) {
+        sceneData.background = { src: opts.backgroundImage };
+        sceneData.img = opts.backgroundImage;
+      }
+
+      const scene = await Scene.create(sceneData as any);
+      this.auditLog('createScene', request, 'success');
+
+      return {
+        success: true,
+        sceneId: scene?.id,
+        name: scene?.name,
+        dimensions: {
+          width: (scene as any)?.width ?? scene?.dimensions?.width,
+          height: (scene as any)?.height ?? scene?.dimensions?.height,
+        },
+        grid: (scene as any)?.grid,
+      };
+    } catch (error) {
+      this.auditLog('createScene', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to create scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Update an existing scene
+   */
+  async updateScene(request: { sceneId: string; updates: SceneMutationOptions }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      targetIds: [request.sceneId],
+    });
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const scene = game.scenes.get(request.sceneId);
+      if (!scene) {
+        throw new Error(ERROR_MESSAGES.SCENE_NOT_FOUND);
+      }
+
+      const updates: Record<string, any> = {};
+      const input = request.updates || {};
+
+      if (input.name !== undefined) updates.name = input.name;
+      if (input.width !== undefined) updates.width = input.width;
+      if (input.height !== undefined) updates.height = input.height;
+      if (input.padding !== undefined) updates.padding = input.padding;
+      if (input.backgroundColor !== undefined) updates.backgroundColor = input.backgroundColor;
+      if (input.backgroundImage !== undefined) {
+        updates.background = { src: input.backgroundImage };
+        updates.img = input.backgroundImage;
+      }
+      if (input.gridSize !== undefined || input.gridType !== undefined) {
+        updates.grid = {
+          ...((scene as any).grid || {}),
+          ...(input.gridSize !== undefined ? { size: input.gridSize } : {}),
+          ...(input.gridType !== undefined ? { type: input.gridType } : {}),
+        };
+      }
+      if (input.tokenVision !== undefined) updates.tokenVision = input.tokenVision;
+      if (input.fogExploration !== undefined) updates.fogExploration = input.fogExploration;
+      if (input.globalLight !== undefined) updates.globalLight = input.globalLight;
+      if (input.darkness !== undefined) updates.darkness = input.darkness;
+      if (input.navigation !== undefined) updates.navigation = input.navigation;
+
+      await scene.update(updates);
+      this.auditLog('updateScene', request, 'success');
+
+      return {
+        success: true,
+        sceneId: scene.id,
+        updatedFields: Object.keys(updates),
+      };
+    } catch (error) {
+      this.auditLog('updateScene', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to update scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Delete a scene
+   */
+  async deleteScene(request: { sceneId: string; confirm?: boolean }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('deleteData', {
+      targetIds: [request.sceneId],
+    });
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const scene = game.scenes.get(request.sceneId);
+      if (!scene) {
+        throw new Error(ERROR_MESSAGES.SCENE_NOT_FOUND);
+      }
+
+      if ((scene as any).active && !request.confirm) {
+        throw new Error('Cannot delete active scene without confirm=true');
+      }
+
+      await scene.delete();
+      this.auditLog('deleteScene', request, 'success');
+
+      return {
+        success: true,
+        sceneId: request.sceneId,
+        deleted: true,
+      };
+    } catch (error) {
+      this.auditLog('deleteScene', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to delete scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Duplicate a scene including embedded documents
+   */
+  async duplicateScene(request: { sceneId: string; newName?: string }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      targetIds: [request.sceneId],
+    });
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const source = game.scenes.get(request.sceneId);
+      if (!source) {
+        throw new Error(ERROR_MESSAGES.SCENE_NOT_FOUND);
+      }
+
+      const sceneData: Record<string, any> = (source as any).toObject();
+      delete sceneData._id;
+      sceneData.name = request.newName || `${source.name} (Copy)`;
+      sceneData.active = false;
+
+      const embeddedCollections = ['tokens', 'lights', 'walls', 'notes', 'sounds', 'templates', 'tiles'];
+      for (const collectionName of embeddedCollections) {
+        const collection = (source as any)[collectionName];
+        if (collection) {
+          sceneData[collectionName] = Array.from(collection).map((doc: any) => {
+            const data = doc.toObject();
+            delete data._id;
+            return data;
+          });
+        }
+      }
+
+      const newScene = await Scene.create(sceneData as any);
+      this.auditLog('duplicateScene', request, 'success');
+
+      return {
+        success: true,
+        originalId: request.sceneId,
+        newId: newScene?.id,
+        newName: newScene?.name,
+      };
+    } catch (error) {
+      this.auditLog('duplicateScene', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to duplicate scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Add a token for an actor to a specific scene
+   */
+  async addTokenToScene(request: {
+    sceneId: string;
+    actorId: string;
+    position: { x: number; y: number };
+    options?: { hidden?: boolean; elevation?: number; size?: number };
+  }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      targetIds: [request.sceneId, request.actorId],
+    });
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const scene = game.scenes.get(request.sceneId);
+      if (!scene) {
+        throw new Error(ERROR_MESSAGES.SCENE_NOT_FOUND);
+      }
+
+      const actor = game.actors.get(request.actorId);
+      if (!actor) {
+        throw new Error(`${ERROR_MESSAGES.CHARACTER_NOT_FOUND}: ${request.actorId}`);
+      }
+
+      const tokenData: Record<string, any> = {
+        actorId: actor.id,
+        x: request.position.x,
+        y: request.position.y,
+        hidden: request.options?.hidden ?? false,
+        elevation: request.options?.elevation ?? 0,
+      };
+
+      if (request.options?.size) {
+        tokenData.width = request.options.size;
+        tokenData.height = request.options.size;
+      }
+
+      const [token] = await (scene as any).createEmbeddedDocuments('Token', [tokenData]);
+      this.auditLog('addTokenToScene', request, 'success');
+
+      return {
+        success: true,
+        tokenId: token.id,
+        sceneId: scene.id,
+        actorId: actor.id,
+        actorName: actor.name,
+        position: { x: token.x, y: token.y },
+      };
+    } catch (error) {
+      this.auditLog('addTokenToScene', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to add token to scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Add, update, or remove ambient lights in a scene
+   */
+  async configureLights(request: {
+    sceneId: string;
+    action: 'add' | 'update' | 'remove';
+    lightId?: string;
+    lightData?: {
+      x?: number;
+      y?: number;
+      radius?: { bright?: number; dim?: number };
+      color?: string;
+      intensity?: number;
+    };
+  }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+      targetIds: [request.sceneId, ...(request.lightId ? [request.lightId] : [])],
+    });
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const scene = game.scenes.get(request.sceneId);
+      if (!scene) {
+        throw new Error(ERROR_MESSAGES.SCENE_NOT_FOUND);
+      }
+
+      switch (request.action) {
+        case 'add': {
+          const lightConfig = {
+            x: request.lightData?.x,
+            y: request.lightData?.y,
+            config: {
+              bright: request.lightData?.radius?.bright ?? 0,
+              dim: request.lightData?.radius?.dim ?? 20,
+              color: request.lightData?.color || '#ffffff',
+              intensity: request.lightData?.intensity ?? 0.5,
+            },
+          };
+
+          const [light] = await (scene as any).createEmbeddedDocuments('AmbientLight', [lightConfig]);
+          this.auditLog('configureLights', request, 'success');
+
+          return {
+            success: true,
+            action: 'add',
+            lightId: light.id,
+            sceneId: scene.id,
+          };
+        }
+        case 'update': {
+          if (!request.lightId) {
+            throw new Error('lightId required for update');
+          }
+
+          const light = (scene as any).lights.get(request.lightId);
+          if (!light) {
+            throw new Error('Light not found');
+          }
+
+          const updates: Record<string, any> = {};
+          if (request.lightData?.x !== undefined) updates.x = request.lightData.x;
+          if (request.lightData?.y !== undefined) updates.y = request.lightData.y;
+          if (request.lightData?.radius) {
+            if (request.lightData.radius.bright !== undefined) updates['config.bright'] = request.lightData.radius.bright;
+            if (request.lightData.radius.dim !== undefined) updates['config.dim'] = request.lightData.radius.dim;
+          }
+          if (request.lightData?.color !== undefined) updates['config.color'] = request.lightData.color;
+          if (request.lightData?.intensity !== undefined) updates['config.intensity'] = request.lightData.intensity;
+
+          await light.update(updates);
+          this.auditLog('configureLights', request, 'success');
+
+          return {
+            success: true,
+            action: 'update',
+            lightId: request.lightId,
+            sceneId: scene.id,
+            updatedFields: Object.keys(updates),
+          };
+        }
+        case 'remove': {
+          if (!request.lightId) {
+            throw new Error('lightId required for remove');
+          }
+
+          await (scene as any).deleteEmbeddedDocuments('AmbientLight', [request.lightId]);
+          this.auditLog('configureLights', request, 'success');
+
+          return {
+            success: true,
+            action: 'remove',
+            lightId: request.lightId,
+            sceneId: scene.id,
+          };
+        }
+        default:
+          throw new Error('Invalid action');
+      }
+    } catch (error) {
+      this.auditLog('configureLights', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to configure lights: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
