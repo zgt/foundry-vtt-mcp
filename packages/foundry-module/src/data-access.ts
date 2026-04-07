@@ -191,6 +191,14 @@ interface WorldUser {
   isGM: boolean;
 }
 
+interface CurrencyAmounts {
+  pp?: number;
+  gp?: number;
+  ep?: number;
+  sp?: number;
+  cp?: number;
+}
+
 // Phase 2: Write Operation Interfaces
 interface ActorCreationRequest {
   creatureType: string;
@@ -5311,6 +5319,241 @@ export class FoundryDataAccess {
       changes: effect.changes || [],
       statuses: effect.statuses ? Array.from(effect.statuses) : [],
     };
+  }
+
+  private readonly supportedCurrencyKeys = ['pp', 'gp', 'ep', 'sp', 'cp'] as const;
+
+  private normalizeCurrency(currency: CurrencyAmounts | undefined): Required<Record<(typeof this.supportedCurrencyKeys)[number], number>> {
+    const normalized = {
+      pp: 0,
+      gp: 0,
+      ep: 0,
+      sp: 0,
+      cp: 0,
+    };
+
+    if (!currency || typeof currency !== 'object') {
+      return normalized;
+    }
+
+    for (const key of this.supportedCurrencyKeys) {
+      const rawValue = currency[key];
+      if (rawValue === undefined) continue;
+      if (typeof rawValue !== 'number' || Number.isNaN(rawValue) || rawValue < 0) {
+        throw new Error(`Invalid currency amount for ${key}`);
+      }
+      normalized[key] = rawValue;
+    }
+
+    return normalized;
+  }
+
+  private getActorCurrency(actor: any): Required<Record<(typeof this.supportedCurrencyKeys)[number], number>> {
+    return this.normalizeCurrency(actor?.system?.currency as CurrencyAmounts | undefined);
+  }
+
+  /**
+   * Add currency to an actor
+   */
+  async addCurrency(data: { actorId: string; currency: CurrencyAmounts }): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      const actor = this.findActorByIdentifier(data.actorId);
+      if (!actor) {
+        throw new Error(`Actor not found: ${data.actorId}`);
+      }
+
+      const current = this.getActorCurrency(actor);
+      const requested = this.normalizeCurrency(data.currency);
+      const updates: Record<string, number> = {};
+      const added: Record<string, number> = {};
+      const newTotals = { ...current };
+
+      for (const key of this.supportedCurrencyKeys) {
+        const amount = requested[key];
+        if (amount <= 0) continue;
+        newTotals[key] = current[key] + amount;
+        updates[`system.currency.${key}`] = newTotals[key];
+        added[key] = amount;
+      }
+
+      if (Object.keys(updates).length === 0) {
+        throw new Error('At least one currency amount greater than 0 is required');
+      }
+
+      await actor.update(updates);
+
+      const result = {
+        success: true,
+        actorId: actor.id,
+        actorName: actor.name,
+        added,
+        newTotals,
+      };
+
+      this.auditLog('addCurrency', { actorId: actor.id, actorName: actor.name, added }, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('addCurrency', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  /**
+   * Remove currency from an actor
+   */
+  async removeCurrency(data: { actorId: string; currency: CurrencyAmounts; force?: boolean }): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      const actor = this.findActorByIdentifier(data.actorId);
+      if (!actor) {
+        throw new Error(`Actor not found: ${data.actorId}`);
+      }
+
+      const current = this.getActorCurrency(actor);
+      const requested = this.normalizeCurrency(data.currency);
+      const updates: Record<string, number> = {};
+      const removed: Record<string, number> = {};
+      const newTotals = { ...current };
+      const force = data.force ?? false;
+
+      for (const key of this.supportedCurrencyKeys) {
+        const amount = requested[key];
+        if (amount <= 0) continue;
+
+        const currentAmount = current[key];
+        const newAmount = currentAmount - amount;
+
+        if (newAmount < 0 && !force) {
+          throw new Error(`Insufficient ${key}: have ${currentAmount}, need ${amount}`);
+        }
+
+        newTotals[key] = Math.max(0, newAmount);
+        updates[`system.currency.${key}`] = newTotals[key];
+        removed[key] = amount;
+      }
+
+      if (Object.keys(updates).length === 0) {
+        throw new Error('At least one currency amount greater than 0 is required');
+      }
+
+      await actor.update(updates);
+
+      const result = {
+        success: true,
+        actorId: actor.id,
+        actorName: actor.name,
+        removed,
+        force,
+        newTotals,
+      };
+
+      this.auditLog('removeCurrency', { actorId: actor.id, actorName: actor.name, removed, force }, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('removeCurrency', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  /**
+   * Transfer currency between actors
+   */
+  async transferCurrency(data: { fromActorId: string; toActorId: string; currency: CurrencyAmounts; force?: boolean }): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      const fromActor = this.findActorByIdentifier(data.fromActorId);
+      if (!fromActor) {
+        throw new Error(`Source actor not found: ${data.fromActorId}`);
+      }
+
+      const toActor = this.findActorByIdentifier(data.toActorId);
+      if (!toActor) {
+        throw new Error(`Destination actor not found: ${data.toActorId}`);
+      }
+
+      if (fromActor.id === toActor.id) {
+        throw new Error('Source and destination actors must be different');
+      }
+
+      const removalResult = await this.removeCurrency({
+        actorId: fromActor.id,
+        currency: data.currency,
+        force: data.force,
+      });
+
+      const addResult = await this.addCurrency({
+        actorId: toActor.id,
+        currency: data.currency,
+      });
+
+      const result = {
+        success: true,
+        fromActorId: fromActor.id,
+        fromActorName: fromActor.name,
+        toActorId: toActor.id,
+        toActorName: toActor.name,
+        transferred: this.normalizeCurrency(data.currency),
+        force: data.force ?? false,
+        fromNewTotals: removalResult.newTotals,
+        toNewTotals: addResult.newTotals,
+      };
+
+      this.auditLog('transferCurrency', {
+        fromActorId: fromActor.id,
+        fromActorName: fromActor.name,
+        toActorId: toActor.id,
+        toActorName: toActor.name,
+        currency: data.currency,
+        force: data.force ?? false,
+      }, 'success');
+
+      return result;
+    } catch (error) {
+      this.auditLog('transferCurrency', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  /**
+   * Get total actor wealth in GP equivalent
+   */
+  async getWealth(data: { actorId: string }): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      const actor = this.findActorByIdentifier(data.actorId);
+      if (!actor) {
+        throw new Error(`Actor not found: ${data.actorId}`);
+      }
+
+      const currency = this.getActorCurrency(actor);
+      const rates: Record<keyof typeof currency, number> = {
+        pp: 10,
+        gp: 1,
+        ep: 0.5,
+        sp: 0.1,
+        cp: 0.01,
+      };
+
+      let totalGP = 0;
+      for (const key of this.supportedCurrencyKeys) {
+        totalGP += currency[key] * rates[key];
+      }
+
+      return {
+        success: true,
+        actorId: actor.id,
+        actorName: actor.name,
+        totalGP: Math.round(totalGP * 100) / 100,
+        currency,
+      };
+    } catch (error) {
+      throw error;
+    }
   }
 
   /**

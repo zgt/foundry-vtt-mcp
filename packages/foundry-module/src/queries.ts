@@ -89,6 +89,12 @@ export class QueryHandlers {
     CONFIG.queries[`${modulePrefix}.findPlayers`] = this.handleFindPlayers.bind(this);
     CONFIG.queries[`${modulePrefix}.findActor`] = this.handleFindActor.bind(this);
 
+    // Currency management queries
+    CONFIG.queries[`${modulePrefix}.actor:add-currency`] = this.handleAddCurrency.bind(this);
+    CONFIG.queries[`${modulePrefix}.actor:remove-currency`] = this.handleRemoveCurrency.bind(this);
+    CONFIG.queries[`${modulePrefix}.actor:transfer-currency`] = this.handleTransferCurrency.bind(this);
+    CONFIG.queries[`${modulePrefix}.actor:get-wealth`] = this.handleGetWealth.bind(this);
+
     // Token manipulation queries
     CONFIG.queries[`${modulePrefix}.moveToken`] = this.handleMoveToken.bind(this);
     CONFIG.queries[`${modulePrefix}.updateToken`] = this.handleUpdateToken.bind(this);
@@ -879,6 +885,103 @@ export class QueryHandlers {
       return await this.dataAccess.getActorOwnership(data);
     } catch (error) {
       throw new Error(`Failed to get actor ownership: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle add currency request
+   */
+  async handleAddCurrency(data: { actorId: string; currency: Record<string, number> }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId) {
+        throw new Error('actorId is required');
+      }
+      if (!data.currency || typeof data.currency !== 'object') {
+        throw new Error('currency is required');
+      }
+
+      return await this.dataAccess.addCurrency(data);
+    } catch (error) {
+      throw new Error(`Failed to add currency: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle remove currency request
+   */
+  async handleRemoveCurrency(data: { actorId: string; currency: Record<string, number>; force?: boolean }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId) {
+        throw new Error('actorId is required');
+      }
+      if (!data.currency || typeof data.currency !== 'object') {
+        throw new Error('currency is required');
+      }
+
+      return await this.dataAccess.removeCurrency(data);
+    } catch (error) {
+      throw new Error(`Failed to remove currency: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle transfer currency request
+   */
+  async handleTransferCurrency(data: { fromActorId: string; toActorId: string; currency: Record<string, number>; force?: boolean }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.fromActorId || !data.toActorId) {
+        throw new Error('fromActorId and toActorId are required');
+      }
+      if (!data.currency || typeof data.currency !== 'object') {
+        throw new Error('currency is required');
+      }
+
+      return await this.dataAccess.transferCurrency(data);
+    } catch (error) {
+      throw new Error(`Failed to transfer currency: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle get wealth request
+   */
+  async handleGetWealth(data: { actorId: string }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId) {
+        throw new Error('actorId is required');
+      }
+
+      return await this.dataAccess.getWealth(data);
+    } catch (error) {
+      throw new Error(`Failed to get wealth: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 

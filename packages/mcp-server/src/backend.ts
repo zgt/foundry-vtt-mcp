@@ -32,6 +32,8 @@ import { CampaignManagementTools } from './tools/campaign-management.js';
 
 import { OwnershipTools } from './tools/ownership.js';
 
+import { CurrencyTools } from './tools/currency.js';
+
 import { MapGenerationTools } from './tools/map-generation.js';
 
 import { TokenManipulationTools } from './tools/token-manipulation.js';
@@ -1088,6 +1090,8 @@ async function startBackend(): Promise<void> {
 
   const ownershipTools = new OwnershipTools({ foundryClient, logger });
 
+  const currencyTools = new CurrencyTools({ foundryClient, logger });
+
   const tokenManipulationTools = new TokenManipulationTools({ foundryClient, logger });
   const actorAttributesTools = new ActorAttributesTools({ foundryClient, logger });
   const actorInventoryTools = new ActorInventoryTools({ foundryClient, logger });
@@ -1328,6 +1332,8 @@ async function startBackend(): Promise<void> {
     ...campaignManagementTools.getToolDefinitions(),
 
     ...ownershipTools.getToolDefinitions(),
+
+    ...currencyTools.getToolDefinitions(),
 
     ...tokenManipulationTools.getToolDefinitions(),
     ...actorInventoryTools.getToolDefinitions(),
@@ -1622,6 +1628,32 @@ async function startBackend(): Promise<void> {
                 case 'list-actor-ownership':
 
                   result = await ownershipTools.handleToolCall('list-actor-ownership', args);
+
+                  break;
+
+                // Currency tools
+
+                case 'actor:add-currency':
+
+                  result = await currencyTools.handleAddCurrency(args);
+
+                  break;
+
+                case 'actor:remove-currency':
+
+                  result = await currencyTools.handleRemoveCurrency(args);
+
+                  break;
+
+                case 'actor:transfer-currency':
+
+                  result = await currencyTools.handleTransferCurrency(args);
+
+                  break;
+
+                case 'actor:get-wealth':
+
+                  result = await currencyTools.handleGetWealth(args);
 
                   break;
 
