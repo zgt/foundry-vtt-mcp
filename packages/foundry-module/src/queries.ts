@@ -86,6 +86,14 @@ export class QueryHandlers {
     CONFIG.queries[`${modulePrefix}.toggleTokenCondition`] = this.handleToggleTokenCondition.bind(this);
     CONFIG.queries[`${modulePrefix}.getAvailableConditions`] = this.handleGetAvailableConditions.bind(this);
 
+    // Actor attributes and effects queries
+    CONFIG.queries[`${modulePrefix}.updateActorAttributes`] = this.handleUpdateActorAttributes.bind(this);
+    CONFIG.queries[`${modulePrefix}.healActor`] = this.handleHealActor.bind(this);
+    CONFIG.queries[`${modulePrefix}.damageActor`] = this.handleDamageActor.bind(this);
+    CONFIG.queries[`${modulePrefix}.applyActorEffect`] = this.handleApplyActorEffect.bind(this);
+    CONFIG.queries[`${modulePrefix}.removeActorEffect`] = this.handleRemoveActorEffect.bind(this);
+    CONFIG.queries[`${modulePrefix}.listActorEffects`] = this.handleListActorEffects.bind(this);
+
     // Map generation queries (hybrid architecture)
     CONFIG.queries[`${modulePrefix}.generate-map`] = this.handleGenerateMap.bind(this);
     CONFIG.queries[`${modulePrefix}.check-map-status`] = this.handleCheckMapStatus.bind(this);
@@ -835,6 +843,138 @@ export class QueryHandlers {
       return await this.dataAccess.findActor(data);
     } catch (error) {
       throw new Error(`Failed to find actor: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle update actor attributes request
+   */
+  async handleUpdateActorAttributes(data: any): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId || !data.updates) {
+        throw new Error('actorId and updates are required');
+      }
+
+      return await this.dataAccess.updateActorAttributes(data);
+    } catch (error) {
+      throw new Error(`Failed to update actor attributes: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle heal actor request
+   */
+  async handleHealActor(data: any): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId || data.amount === undefined) {
+        throw new Error('actorId and amount are required');
+      }
+
+      return await this.dataAccess.healActor(data);
+    } catch (error) {
+      throw new Error(`Failed to heal actor: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle damage actor request
+   */
+  async handleDamageActor(data: any): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId || data.amount === undefined) {
+        throw new Error('actorId and amount are required');
+      }
+
+      return await this.dataAccess.damageActor(data);
+    } catch (error) {
+      throw new Error(`Failed to damage actor: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle apply actor effect request
+   */
+  async handleApplyActorEffect(data: any): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId || !data.effectId) {
+        throw new Error('actorId and effectId are required');
+      }
+
+      return await this.dataAccess.applyActorEffect(data);
+    } catch (error) {
+      throw new Error(`Failed to apply actor effect: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle remove actor effect request
+   */
+  async handleRemoveActorEffect(data: any): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId || !data.effectId) {
+        throw new Error('actorId and effectId are required');
+      }
+
+      return await this.dataAccess.removeActorEffect(data);
+    } catch (error) {
+      throw new Error(`Failed to remove actor effect: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle list actor effects request
+   */
+  async handleListActorEffects(data: any): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId) {
+        throw new Error('actorId is required');
+      }
+
+      return await this.dataAccess.listActorEffects(data);
+    } catch (error) {
+      throw new Error(`Failed to list actor effects: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 

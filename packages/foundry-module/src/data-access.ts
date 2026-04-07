@@ -4844,6 +4844,117 @@ export class FoundryDataAccess {
            );
   }
 
+  private getNestedValue(obj: any, path: string): any {
+    return path.split('.').reduce((current, key) => current?.[key], obj);
+  }
+
+  private resolveActorAttributePath(actor: any, rawPath: string): string {
+    if (rawPath.startsWith('system.')) {
+      return rawPath;
+    }
+
+    const systemId = (game.system as any)?.id;
+
+    if (systemId === 'dnd5e') {
+      return `system.attributes.${rawPath}`
+        .replace('system.attributes.abilities.', 'system.abilities.')
+        .replace('system.attributes.ac.', 'system.attributes.ac.')
+        .replace('system.attributes.spellSlots.', 'system.spells.spell')
+        .replace(/system\.spells\.spell(\d+)\./, 'system.spells.spell$1.')
+        .replace('system.attributes.xp.', 'system.details.xp.');
+    }
+
+    if (systemId === 'pf2e') {
+      return `system.attributes.${rawPath}`
+        .replace('system.attributes.abilities.', 'system.abilities.')
+        .replace('system.attributes.hp.', 'system.attributes.hp.')
+        .replace('system.attributes.ac.', 'system.attributes.ac.');
+    }
+
+    if (systemId === 'dsa5') {
+      return `system.${rawPath}`
+        .replace('system.hp.value', 'system.status.lep.value')
+        .replace('system.hp.max', 'system.status.lep.max')
+        .replace('system.hp.temp', 'system.status.lep.temp')
+        .replace('system.abilities.', 'system.characteristics.')
+        .replace('.value', '.initial');
+    }
+
+    return rawPath.startsWith('system.') ? rawPath : `system.${rawPath}`;
+  }
+
+  private getHPPaths(_actor: any): { value: string; max: string; temp?: string } {
+    const systemId = (game.system as any)?.id;
+
+    if (systemId === 'dsa5') {
+      return {
+        value: 'system.status.lep.value',
+        max: 'system.status.lep.max',
+        temp: 'system.status.lep.temp',
+      };
+    }
+
+    return {
+      value: 'system.attributes.hp.value',
+      max: 'system.attributes.hp.max',
+      temp: 'system.attributes.hp.temp',
+    };
+  }
+
+  private buildEffectDuration(duration?: { rounds?: number; seconds?: number; turns?: number }): Record<string, any> {
+    if (!duration) return {};
+
+    return Object.fromEntries(
+      Object.entries(duration).filter(([, value]) => value !== undefined)
+    );
+  }
+
+  private findStatusEffect(effectId: string): any {
+    const conditions = (CONFIG as any).statusEffects || [];
+    return conditions.find((condition: any) =>
+      condition.id === effectId ||
+      condition.name?.toLowerCase() === effectId.toLowerCase() ||
+      condition.label?.toLowerCase() === effectId.toLowerCase()
+    );
+  }
+
+  private matchesEffectIdentifier(effect: any, effectId: string): boolean {
+    if (!effect) return false;
+
+    const moduleConditionId = effect.getFlag?.(this.moduleId, 'conditionId');
+    return effect.id === effectId ||
+      effect.name?.toLowerCase() === effectId.toLowerCase() ||
+      effect.label?.toLowerCase() === effectId.toLowerCase() ||
+      effect.statuses?.has?.(effectId) ||
+      moduleConditionId === effectId;
+  }
+
+  private findActorEffect(actor: any, effectId: string): any {
+    return (actor.effects?.contents || []).find((effect: any) => this.matchesEffectIdentifier(effect, effectId));
+  }
+
+  private formatActiveEffect(effect: any): any {
+    if (!effect) return null;
+
+    return {
+      id: effect.id,
+      name: effect.name || effect.label || 'Unknown Effect',
+      icon: effect.icon || effect.img,
+      disabled: !!effect.disabled,
+      source: effect.origin || effect.parent?.name,
+      duration: effect.duration ? {
+        type: effect.duration.type || 'none',
+        duration: effect.duration.duration,
+        remaining: effect.duration.remaining,
+        rounds: effect.duration.rounds,
+        seconds: effect.duration.seconds,
+        turns: effect.duration.turns,
+      } : undefined,
+      changes: effect.changes || [],
+      statuses: effect.statuses ? Array.from(effect.statuses) : [],
+    };
+  }
+
   /**
    * Get friendly NPCs from current scene
    */
@@ -5907,6 +6018,329 @@ export class FoundryDataAccess {
       };
     } catch (error) {
       throw new Error(`Failed to get available conditions: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Update actor attributes using dotted system-relative paths like hp.value or abilities.str.value.
+   * Applies to D&D5e, PF2e, and DSA5 with system-specific path normalization.
+   */
+  async updateActorAttributes(request: { actorId: string; updates: Record<string, any> }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', {
+      quantity: 1,
+      targetIds: [request.actorId],
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`Actor attribute update denied: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const actor = this.findActorByIdentifier(request.actorId);
+      if (!actor) {
+        throw new Error(`Actor ${request.actorId} not found`);
+      }
+
+      const flattenedUpdates: Record<string, any> = {};
+
+      for (const [rawPath, value] of Object.entries(request.updates || {})) {
+        const resolvedPath = this.resolveActorAttributePath(actor, rawPath);
+        if (typeof value === 'object' && value !== null && '__op' in value) {
+          const current = this.getNestedValue(actor, resolvedPath);
+          const base = typeof current === 'number' ? current : Number(current ?? 0);
+          const delta = Number((value as any).value ?? 0);
+          flattenedUpdates[resolvedPath] = (value as any).__op === 'add' ? base + delta : base - delta;
+        } else {
+          flattenedUpdates[resolvedPath] = value;
+        }
+      }
+
+      await actor.update(flattenedUpdates);
+
+      const newValues = Object.fromEntries(
+        Object.keys(flattenedUpdates).map(key => [key, this.getNestedValue(actor, key)])
+      );
+
+      this.auditLog('updateActorAttributes', { actorId: actor.id, updates: flattenedUpdates }, 'success');
+
+      return {
+        success: true,
+        actorId: actor.id,
+        actorName: actor.name,
+        updatedFields: Object.keys(flattenedUpdates),
+        newValues,
+      };
+    } catch (error) {
+      this.auditLog('updateActorAttributes', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to update actor attributes: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Heal an actor, capping regular HP at max or granting temporary HP.
+   */
+  async healActor(data: { actorId: string; amount: number; temporary?: boolean }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', {
+      quantity: 1,
+      targetIds: [data.actorId],
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`Actor healing denied: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const actor = this.findActorByIdentifier(data.actorId);
+      if (!actor) {
+        throw new Error(`Actor ${data.actorId} not found`);
+      }
+
+      const amount = Number(data.amount || 0);
+      const hpPaths = this.getHPPaths(actor);
+      const currentHP = Number(this.getNestedValue(actor, hpPaths.value) ?? 0);
+      const maxHP = Number(this.getNestedValue(actor, hpPaths.max) ?? currentHP);
+      const currentTemp = Number(this.getNestedValue(actor, hpPaths.temp) ?? 0);
+
+      const updates: Record<string, any> = {};
+      let healedAmount = 0;
+
+      if (data.temporary && hpPaths.temp) {
+        updates[hpPaths.temp] = currentTemp + amount;
+        healedAmount = amount;
+      } else {
+        const newHP = Math.min(currentHP + amount, maxHP);
+        updates[hpPaths.value] = newHP;
+        healedAmount = Math.max(newHP - currentHP, 0);
+      }
+
+      await actor.update(updates);
+
+      const result = {
+        success: true,
+        actorId: actor.id,
+        actorName: actor.name,
+        amountRequested: amount,
+        healedAmount,
+        temporary: !!data.temporary,
+        hp: {
+          value: this.getNestedValue(actor, hpPaths.value),
+          max: this.getNestedValue(actor, hpPaths.max),
+          temp: hpPaths.temp ? this.getNestedValue(actor, hpPaths.temp) : undefined,
+        },
+      };
+
+      this.auditLog('healActor', { actorId: actor.id, amount, temporary: !!data.temporary }, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('healActor', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to heal actor: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Damage an actor, consuming temp HP first when the system supports it.
+   */
+  async damageActor(data: { actorId: string; amount: number; type?: string }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', {
+      quantity: 1,
+      targetIds: [data.actorId],
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`Actor damage denied: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const actor = this.findActorByIdentifier(data.actorId);
+      if (!actor) {
+        throw new Error(`Actor ${data.actorId} not found`);
+      }
+
+      const amount = Number(data.amount || 0);
+      const hpPaths = this.getHPPaths(actor);
+      const currentHP = Number(this.getNestedValue(actor, hpPaths.value) ?? 0);
+      const currentTemp = hpPaths.temp ? Number(this.getNestedValue(actor, hpPaths.temp) ?? 0) : 0;
+
+      let remainingDamage = amount;
+      let tempAbsorbed = 0;
+      const updates: Record<string, any> = {};
+
+      if (hpPaths.temp && currentTemp > 0 && remainingDamage > 0) {
+        tempAbsorbed = Math.min(currentTemp, remainingDamage);
+        remainingDamage -= tempAbsorbed;
+        updates[hpPaths.temp] = currentTemp - tempAbsorbed;
+      }
+
+      const newHP = Math.max(currentHP - remainingDamage, 0);
+      updates[hpPaths.value] = newHP;
+
+      await actor.update(updates);
+
+      const result = {
+        success: true,
+        actorId: actor.id,
+        actorName: actor.name,
+        damageApplied: amount,
+        damageType: data.type,
+        tempHpAbsorbed: tempAbsorbed,
+        hpDamageApplied: currentHP - newHP,
+        hp: {
+          value: this.getNestedValue(actor, hpPaths.value),
+          max: this.getNestedValue(actor, hpPaths.max),
+          temp: hpPaths.temp ? this.getNestedValue(actor, hpPaths.temp) : undefined,
+        },
+      };
+
+      this.auditLog('damageActor', { actorId: actor.id, amount, type: data.type }, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('damageActor', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to damage actor: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Apply an ActiveEffect / native condition to an actor.
+   */
+  async applyActorEffect(data: { actorId: string; effectId: string; duration?: { rounds?: number; seconds?: number; turns?: number }; origin?: string; icon?: string }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', {
+      quantity: 1,
+      targetIds: [data.actorId],
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`Apply actor effect denied: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const actor = this.findActorByIdentifier(data.actorId);
+      if (!actor) {
+        throw new Error(`Actor ${data.actorId} not found`);
+      }
+
+      const systemId = (game.system as any)?.id;
+      const condition = this.findStatusEffect(data.effectId);
+      let activeEffect: any = null;
+
+      if (systemId === 'dnd5e' && condition && typeof (actor as any).toggleStatusEffect === 'function') {
+        await (actor as any).toggleStatusEffect(condition.id || data.effectId, { active: true });
+        activeEffect = this.findActorEffect(actor, data.effectId);
+      }
+
+      if (!activeEffect) {
+        const effectData: any = {
+          name: condition?.name || condition?.label || data.effectId,
+          icon: data.icon || condition?.icon || condition?.img || 'icons/svg/aura.svg',
+          origin: data.origin || null,
+          duration: this.buildEffectDuration(data.duration),
+          flags: {
+            [this.moduleId]: {
+              isCondition: true,
+              conditionId: data.effectId,
+            },
+          },
+          changes: [],
+          transfer: false,
+        };
+
+        if (condition?.id) {
+          effectData.statuses = [condition.id];
+        }
+
+        const created = await actor.createEmbeddedDocuments('ActiveEffect', [effectData]);
+        activeEffect = created?.[0] || this.findActorEffect(actor, data.effectId);
+      }
+
+      this.auditLog('applyActorEffect', data, 'success');
+
+      return {
+        success: true,
+        actorId: actor.id,
+        actorName: actor.name,
+        effect: this.formatActiveEffect(activeEffect),
+      };
+    } catch (error) {
+      this.auditLog('applyActorEffect', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to apply actor effect: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Remove an ActiveEffect / condition from an actor.
+   */
+  async removeActorEffect(data: { actorId: string; effectId: string }): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', {
+      quantity: 1,
+      targetIds: [data.actorId],
+    });
+
+    if (!permissionCheck.allowed) {
+      throw new Error(`Remove actor effect denied: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const actor = this.findActorByIdentifier(data.actorId);
+      if (!actor) {
+        throw new Error(`Actor ${data.actorId} not found`);
+      }
+
+      const systemId = (game.system as any)?.id;
+      let removedEffects = (actor.effects?.contents || []).filter((effect: any) => this.matchesEffectIdentifier(effect, data.effectId));
+
+      if (removedEffects.length > 0) {
+        await actor.deleteEmbeddedDocuments('ActiveEffect', removedEffects.map((effect: any) => effect.id));
+      } else if (systemId === 'dnd5e' && typeof (actor as any).toggleStatusEffect === 'function') {
+        await (actor as any).toggleStatusEffect(data.effectId, { active: false });
+        removedEffects = [];
+      }
+
+      this.auditLog('removeActorEffect', data, 'success');
+
+      return {
+        success: true,
+        actorId: actor.id,
+        actorName: actor.name,
+        removedCount: removedEffects.length,
+        effectId: data.effectId,
+      };
+    } catch (error) {
+      this.auditLog('removeActorEffect', data, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to remove actor effect: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * List current actor effects.
+   */
+  async listActorEffects(data: { actorId: string }): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      const actor = this.findActorByIdentifier(data.actorId);
+      if (!actor) {
+        throw new Error(`Actor ${data.actorId} not found`);
+      }
+
+      const effects = (actor.effects?.contents || []).map((effect: any) => this.formatActiveEffect(effect));
+
+      return {
+        success: true,
+        actorId: actor.id,
+        actorName: actor.name,
+        effects,
+      };
+    } catch (error) {
+      throw new Error(`Failed to list actor effects: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 

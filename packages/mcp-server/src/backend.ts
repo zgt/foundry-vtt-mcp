@@ -33,6 +33,7 @@ import { OwnershipTools } from './tools/ownership.js';
 import { MapGenerationTools } from './tools/map-generation.js';
 
 import { TokenManipulationTools } from './tools/token-manipulation.js';
+import { ActorAttributesTools } from './tools/actor-attributes.js';
 
 import { ActorInventoryTools } from './tools/actor-inventory.js';
 
@@ -1079,6 +1080,7 @@ async function startBackend(): Promise<void> {
   const ownershipTools = new OwnershipTools({ foundryClient, logger });
 
   const tokenManipulationTools = new TokenManipulationTools({ foundryClient, logger });
+  const actorAttributesTools = new ActorAttributesTools({ foundryClient, logger });
 
   const actorInventoryTools = new ActorInventoryTools({ foundryClient, logger });
 
@@ -1313,7 +1315,11 @@ async function startBackend(): Promise<void> {
 
     ...tokenManipulationTools.getToolDefinitions(),
 
+<<<<<<< HEAD
     ...actorInventoryTools.getToolDefinitions(),
+=======
+    ...actorAttributesTools.getToolDefinitions(),
+>>>>>>> 9306c74 (feat(actor-attributes): implement actor attributes and effects tools for Foundry MCP)
 
     ...mapGenerationTools.getToolDefinitions(),
 
@@ -1609,6 +1615,7 @@ async function startBackend(): Promise<void> {
 
                   break;
 
+<<<<<<< HEAD
                 // Actor inventory tools
 
                 case 'actor:add-item':
@@ -1632,6 +1639,44 @@ async function startBackend(): Promise<void> {
                 case 'actor:transfer-item':
 
                   result = await actorInventoryTools.handleTransferItem(args);
+
+                  break;
+
+                // Actor attribute/effect tools
+
+                case 'actor:update-attributes':
+
+                  result = await actorAttributesTools.handleUpdateAttributes(args);
+
+                  break;
+
+                case 'actor:heal':
+
+                  result = await actorAttributesTools.handleHeal(args);
+
+                  break;
+
+                case 'actor:damage':
+
+                  result = await actorAttributesTools.handleDamage(args);
+
+                  break;
+
+                case 'actor:apply-effect':
+
+                  result = await actorAttributesTools.handleApplyEffect(args);
+
+                  break;
+
+                case 'actor:remove-effect':
+
+                  result = await actorAttributesTools.handleRemoveEffect(args);
+
+                  break;
+
+                case 'actor:list-effects':
+
+                  result = await actorAttributesTools.handleListEffects(args);
 
                   break;
 
