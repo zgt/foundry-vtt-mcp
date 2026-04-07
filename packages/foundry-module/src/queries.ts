@@ -147,6 +147,13 @@ export class QueryHandlers {
     CONFIG.queries[`${modulePrefix}.addClassFeature`] = this.handleAddClassFeature.bind(this);
     CONFIG.queries[`${modulePrefix}.learnSpell`] = this.handleLearnSpell.bind(this);
 
+    // Macro queries
+    CONFIG.queries[`${modulePrefix}.createMacro`] = this.handleCreateMacro.bind(this);
+    CONFIG.queries[`${modulePrefix}.executeMacro`] = this.handleExecuteMacro.bind(this);
+    CONFIG.queries[`${modulePrefix}.listMacros`] = this.handleListMacros.bind(this);
+    CONFIG.queries[`${modulePrefix}.updateMacro`] = this.handleUpdateMacro.bind(this);
+    CONFIG.queries[`${modulePrefix}.deleteMacro`] = this.handleDeleteMacro.bind(this);
+
     // Phase 7: Token manipulation queries
     CONFIG.queries[`${modulePrefix}.move-token`] = this.handleMoveToken.bind(this);
     CONFIG.queries[`${modulePrefix}.update-token`] = this.handleUpdateToken.bind(this);
@@ -2334,6 +2341,117 @@ export class QueryHandlers {
       return await this.dataAccess.learnSpell(data);
     } catch (error) {
       throw new Error(`Failed to learn spell: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle create macro request
+   */
+  private async handleCreateMacro(data: {
+    name: string;
+    type: 'script' | 'chat';
+    content: string;
+    scope?: 'global' | 'actor';
+    actorId?: string;
+    img?: string;
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.name) throw new Error('name is required');
+      if (!data.type) throw new Error('type is required');
+      if (!data.content) throw new Error('content is required');
+
+      return await this.dataAccess.createMacro(data);
+    } catch (error) {
+      throw new Error(`Failed to create macro: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle execute macro request
+   */
+  private async handleExecuteMacro(data: { macroId: string; args?: any[] }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.macroId) throw new Error('macroId is required');
+
+      return await this.dataAccess.executeMacro(data);
+    } catch (error) {
+      throw new Error(`Failed to execute macro: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle list macros request
+   */
+  private async handleListMacros(data: { scope?: 'global' | 'actor'; type?: 'script' | 'chat' } = {}): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      return await this.dataAccess.listMacros(data);
+    } catch (error) {
+      throw new Error(`Failed to list macros: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle update macro request
+   */
+  private async handleUpdateMacro(data: {
+    macroId: string;
+    updates: { name?: string; content?: string; img?: string };
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.macroId) throw new Error('macroId is required');
+      if (!data.updates || typeof data.updates !== 'object') throw new Error('updates is required');
+
+      return await this.dataAccess.updateMacro(data);
+    } catch (error) {
+      throw new Error(`Failed to update macro: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle delete macro request
+   */
+  private async handleDeleteMacro(data: { macroId: string }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.macroId) throw new Error('macroId is required');
+
+      return await this.dataAccess.deleteMacro(data);
+    } catch (error) {
+      throw new Error(`Failed to delete macro: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 

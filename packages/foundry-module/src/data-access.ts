@@ -199,6 +199,38 @@ interface CurrencyAmounts {
   cp?: number;
 }
 
+interface CreateMacroRequest {
+  name: string;
+  type: 'script' | 'chat';
+  content: string;
+  scope?: 'global' | 'actor';
+  actorId?: string;
+  img?: string;
+}
+
+interface ExecuteMacroRequest {
+  macroId: string;
+  args?: any[];
+}
+
+interface ListMacrosRequest {
+  scope?: 'global' | 'actor';
+  type?: 'script' | 'chat';
+}
+
+interface UpdateMacroRequest {
+  macroId: string;
+  updates: {
+    name?: string;
+    content?: string;
+    img?: string;
+  };
+}
+
+interface DeleteMacroRequest {
+  macroId: string;
+}
+
 // Phase 2: Write Operation Interfaces
 interface ActorCreationRequest {
   creatureType: string;
@@ -7892,6 +7924,217 @@ export class FoundryDataAccess {
       };
     } catch (error) {
       throw new Error(`Failed to list actor effects: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Create a macro
+   */
+  async createMacro(request: CreateMacroRequest): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', { quantity: 1 });
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const macroData: Record<string, any> = {
+        name: request.name,
+        type: request.type,
+        command: request.content,
+        scope: request.scope || 'global',
+      };
+
+      if (request.scope === 'actor') {
+        if (!request.actorId) {
+          throw new Error('actorId required for actor scope');
+        }
+
+        const actor = game.actors?.get(request.actorId);
+        if (!actor) {
+          throw new Error('Actor not found');
+        }
+
+        macroData.actor = request.actorId;
+      }
+
+      if (request.img) {
+        macroData.img = request.img;
+      }
+
+      const macro = await Macro.create(macroData);
+      if (!macro) {
+        throw new Error('Failed to create macro');
+      }
+
+      const result = {
+        success: true,
+        macroId: macro.id,
+        name: macro.name,
+        type: macro.type,
+        scope: (macro as any).scope ?? macroData.scope,
+      };
+
+      this.auditLog('createMacro', request, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('createMacro', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to create macro: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Execute a macro
+   */
+  async executeMacro(request: ExecuteMacroRequest): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', { quantity: 1 });
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const macro = game.macros?.get(request.macroId);
+      if (!macro) {
+        throw new Error('Macro not found');
+      }
+
+      let result: any;
+
+      try {
+        if (macro.type === 'script') {
+          result = await (macro as any).execute(request.args);
+        } else {
+          await (macro as any).execute();
+          result = { executed: true, type: 'chat' };
+        }
+      } catch (error) {
+        throw new Error(`Macro execution failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+
+      const response = {
+        success: true,
+        macroId: macro.id,
+        macroName: macro.name,
+        result,
+      };
+
+      this.auditLog('executeMacro', request, 'success');
+      return response;
+    } catch (error) {
+      this.auditLog('executeMacro', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to execute macro: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * List macros
+   */
+  async listMacros(request: ListMacrosRequest = {}): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      let macros = game.macros?.contents || [];
+
+      if (request.scope) {
+        macros = macros.filter((macro: any) => macro.scope === request.scope);
+      }
+
+      if (request.type) {
+        macros = macros.filter((macro: any) => macro.type === request.type);
+      }
+
+      return {
+        success: true,
+        count: macros.length,
+        macros: macros.map((macro: any) => ({
+          id: macro.id,
+          name: macro.name,
+          type: macro.type,
+          scope: macro.scope,
+          author: macro.author?.name || 'Unknown',
+          hasImg: !!macro.img,
+        })),
+      };
+    } catch (error) {
+      throw new Error(`Failed to list macros: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Update a macro
+   */
+  async updateMacro(request: UpdateMacroRequest): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', { quantity: 1 });
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const macro = game.macros?.get(request.macroId);
+      if (!macro) {
+        throw new Error('Macro not found');
+      }
+
+      const updates: Record<string, any> = {};
+      if (request.updates.name) updates.name = request.updates.name;
+      if (request.updates.content) updates.command = request.updates.content;
+      if (request.updates.img) updates.img = request.updates.img;
+
+      if (Object.keys(updates).length === 0) {
+        throw new Error('No valid update fields provided');
+      }
+
+      await (macro as any).update(updates);
+
+      const result = {
+        success: true,
+        macroId: macro.id,
+        updatedFields: Object.keys(updates),
+      };
+
+      this.auditLog('updateMacro', request, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('updateMacro', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to update macro: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Delete a macro
+   */
+  async deleteMacro(request: DeleteMacroRequest): Promise<any> {
+    this.validateFoundryState();
+
+    const permissionCheck = permissionManager.checkWritePermission('createActor', { quantity: 1 });
+    if (!permissionCheck.allowed) {
+      throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);
+    }
+
+    try {
+      const macro = game.macros?.get(request.macroId);
+      if (!macro) {
+        throw new Error('Macro not found');
+      }
+
+      await (macro as any).delete();
+
+      const result = {
+        success: true,
+        macroId: request.macroId,
+        deleted: true,
+      };
+
+      this.auditLog('deleteMacro', request, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('deleteMacro', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw new Error(`Failed to delete macro: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 

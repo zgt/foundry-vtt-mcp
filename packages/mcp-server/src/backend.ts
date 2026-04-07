@@ -46,6 +46,8 @@ import { SceneManagementTools } from './tools/scene-management.js';
 
 import { LevelUpTools } from './tools/level-up.js';
 
+import { MacroTools } from './tools/macros.js';
+
 import { DSA5CharacterCreator } from './systems/dsa5/character-creator.js';
 
 const CONTROL_HOST = '127.0.0.1';
@@ -1102,6 +1104,8 @@ async function startBackend(): Promise<void> {
 
   const levelUpTools = new LevelUpTools({ foundryClient, logger });
 
+  const macroTools = new MacroTools({ foundryClient, logger });
+
   // Initialize mapgen-style backend components for map generation
   let mapGenerationJobQueue: any = null;
   let mapGenerationComfyUIClient: any = null;
@@ -1344,6 +1348,8 @@ async function startBackend(): Promise<void> {
     ...sceneManagementTools.getToolDefinitions(),
 
     ...levelUpTools.getToolDefinitions(),
+
+    ...macroTools.getToolDefinitions(),
 
     ...mapGenerationTools.getToolDefinitions(),
 
@@ -1890,6 +1896,38 @@ async function startBackend(): Promise<void> {
                 case 'actor:learn-spell':
 
                   result = await levelUpTools.handleLearnSpell(args);
+
+                  break;
+
+                // Macro tools
+
+                case 'macro:create':
+
+                  result = await macroTools.handleCreateMacro(args);
+
+                  break;
+
+                case 'macro:execute':
+
+                  result = await macroTools.handleExecuteMacro(args);
+
+                  break;
+
+                case 'macro:list':
+
+                  result = await macroTools.handleListMacros(args);
+
+                  break;
+
+                case 'macro:update':
+
+                  result = await macroTools.handleUpdateMacro(args);
+
+                  break;
+
+                case 'macro:delete':
+
+                  result = await macroTools.handleDeleteMacro(args);
 
                   break;
 
