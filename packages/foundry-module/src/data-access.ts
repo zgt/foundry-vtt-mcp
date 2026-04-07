@@ -7883,4 +7883,411 @@ export class FoundryDataAccess {
     }
   }
 
+  private readonly dnd5eXpThresholds = [
+    0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000,
+    85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000,
+  ];
+
+  private requireDnd5eSystem(requestedSystem?: string): void {
+    const systemId = requestedSystem || (game.system as any)?.id;
+    if (systemId !== 'dnd5e') {
+      throw new Error(`Level-up tools currently support D&D 5e only. Active system: ${systemId || 'unknown'}`);
+    }
+  }
+
+  private resolveActorForProgression(actorIdentifier: string): any {
+    const actor = this.findActorByIdentifier(actorIdentifier);
+    if (!actor) {
+      throw new Error(`Actor not found: ${actorIdentifier}`);
+    }
+    return actor;
+  }
+
+  private getActorTotalLevel(actor: any): number {
+    return Number(actor.system?.details?.level ?? actor.system?.details?.level?.value ?? 0) || 0;
+  }
+
+  private getClassLevel(classItem: any): number {
+    return Number(classItem?.system?.levels ?? classItem?.system?.level ?? 0) || 0;
+  }
+
+  private async resolveClassItem(actor: any, classId?: string): Promise<any> {
+    const classes = actor.items.filter((item: any) => item.type === 'class');
+    if (classes.length === 0) {
+      throw new Error(`Actor "${actor.name}" has no class items`);
+    }
+
+    if (classId) {
+      const match = classes.find((item: any) => item.id === classId || item.name === classId);
+      if (!match) {
+        throw new Error(`Class not found on actor: ${classId}`);
+      }
+      return match;
+    }
+
+    if (classes.length === 1) {
+      return classes[0];
+    }
+
+    throw new Error('Must specify classId for multiclassed characters');
+  }
+
+  private normalizeAbilityKey(key: string): string {
+    const normalized = key.toLowerCase();
+    const aliases: Record<string, string> = {
+      strength: 'str', dexterity: 'dex', constitution: 'con', intelligence: 'int', wisdom: 'wis', charisma: 'cha'
+    };
+    return aliases[normalized] || normalized;
+  }
+
+  private async applyASI(actor: any, asi: Record<string, number>): Promise<{ applied: Record<string, { from: number; to: number }>; totalPoints: number }> {
+    const updates: Record<string, number> = {};
+    const applied: Record<string, { from: number; to: number }> = {};
+    let totalPoints = 0;
+
+    for (const [rawKey, rawValue] of Object.entries(asi || {})) {
+      const key = this.normalizeAbilityKey(rawKey);
+      const value = Number(rawValue) || 0;
+      if (!['str', 'dex', 'con', 'int', 'wis', 'cha'].includes(key)) {
+        throw new Error(`Invalid ability for ASI: ${rawKey}`);
+      }
+      if (value < 0 || value > 2) {
+        throw new Error(`ASI values must be between 0 and 2: ${rawKey}=${value}`);
+      }
+      if (value === 0) continue;
+
+      const current = Number(actor.system?.abilities?.[key]?.value ?? 0);
+      const next = Math.min(20, current + value);
+      updates[`system.abilities.${key}.value`] = next;
+      applied[key] = { from: current, to: next };
+      totalPoints += value;
+    }
+
+    if (totalPoints === 0) {
+      return { applied, totalPoints };
+    }
+
+    if (totalPoints > 2) {
+      throw new Error(`Ability Score Improvement can apply at most 2 points; received ${totalPoints}`);
+    }
+
+    await actor.update(updates);
+    return { applied, totalPoints };
+  }
+
+  private async importDocumentByUuid(uuid: string): Promise<any> {
+    const doc = await (globalThis as any).fromUuid?.(uuid);
+    if (!doc) {
+      throw new Error(`Document not found for UUID: ${uuid}`);
+    }
+    return doc;
+  }
+
+  private async resolveCompendiumItemByNameOrId(type: string, id?: string, name?: string): Promise<any> {
+    for (const pack of game.packs || []) {
+      const metadataType = (pack as any).documentName || (pack as any).metadata?.type;
+      if (metadataType !== 'Item') continue;
+
+      const index = await pack.getIndex({ fields: ['name', 'type'] });
+      const entry = Array.from(index).find((candidate: any) => {
+        const typeMatch = !type || candidate.type === type;
+        const idMatch = id ? candidate._id === id || candidate.id === id : false;
+        const nameMatch = name ? candidate.name?.toLowerCase() === name.toLowerCase() : false;
+        return typeMatch && (idMatch || nameMatch);
+      });
+
+      if (entry) {
+        return await pack.getDocument(entry._id || entry.id);
+      }
+    }
+
+    throw new Error(`${type || 'Item'} not found in compendiums${id ? ` for id ${id}` : ''}${name ? ` for name ${name}` : ''}`);
+  }
+
+  private async cloneItemToActor(actor: any, sourceItem: any, extraSystem: Record<string, any> = {}, extraFlags: Record<string, any> = {}): Promise<any> {
+    const data = sourceItem.toObject ? sourceItem.toObject() : foundry.utils.deepClone(sourceItem);
+    delete data._id;
+    data.system = foundry.utils.mergeObject(data.system || {}, extraSystem, { inplace: false, overwrite: true });
+    data.flags = foundry.utils.mergeObject(data.flags || {}, {
+      [MODULE_ID]: {
+        importedBy: 'foundry-mcp',
+        importedAt: new Date().toISOString(),
+        ...extraFlags,
+      },
+    }, { inplace: false, overwrite: true });
+
+    const created = await actor.createEmbeddedDocuments('Item', [data]);
+    return created[0];
+  }
+
+  async addClassFeature(data: {
+    actorId: string;
+    featureId?: string;
+    featureUuid?: string;
+    featureName?: string;
+    classId?: string;
+    source?: 'uuid' | 'compendium' | 'actor';
+    system?: string;
+  }): Promise<any> {
+    this.validateFoundryState();
+    this.requireDnd5eSystem(data.system);
+
+    const actor = this.resolveActorForProgression(data.actorId);
+    const classItem = data.classId ? await this.resolveClassItem(actor, data.classId) : undefined;
+
+    let sourceItem: any;
+    if (data.source === 'compendium') {
+      sourceItem = await this.resolveCompendiumItemByNameOrId('feat', data.featureId, data.featureName);
+    } else if (data.source === 'actor') {
+      sourceItem = actor.items.find((item: any) => item.id === data.featureId || item.name?.toLowerCase() === data.featureName?.toLowerCase());
+      if (!sourceItem) throw new Error('Feature not found on actor');
+    } else {
+      const uuid = data.featureUuid || data.featureId;
+      if (!uuid) throw new Error('featureUuid or featureId is required for source=uuid');
+      sourceItem = await this.importDocumentByUuid(uuid);
+    }
+
+    const created = await this.cloneItemToActor(actor, sourceItem, {}, classItem ? { classId: classItem.id, className: classItem.name } : {});
+
+    this.auditLog('addClassFeature', { actorId: actor.id, featureName: created.name, classId: classItem?.id }, 'success');
+
+    return {
+      success: true,
+      actorId: actor.id,
+      actorName: actor.name,
+      itemId: created.id,
+      itemName: created.name,
+      classId: classItem?.id,
+      className: classItem?.name,
+      message: `Added class feature ${created.name} to ${actor.name}`,
+    };
+  }
+
+  async learnSpell(data: {
+    actorId: string;
+    spellId?: string;
+    spellUuid?: string;
+    spellName?: string;
+    classId?: string;
+    preparationMode?: string;
+    source?: 'uuid' | 'compendium' | 'actor';
+    system?: string;
+  }): Promise<any> {
+    this.validateFoundryState();
+    this.requireDnd5eSystem(data.system);
+
+    const actor = this.resolveActorForProgression(data.actorId);
+    const classItem = data.classId ? await this.resolveClassItem(actor, data.classId) : undefined;
+
+    let sourceItem: any;
+    if (data.source === 'compendium') {
+      sourceItem = await this.resolveCompendiumItemByNameOrId('spell', data.spellId, data.spellName);
+    } else if (data.source === 'actor') {
+      sourceItem = actor.items.find((item: any) => item.type === 'spell' && (item.id === data.spellId || item.name?.toLowerCase() === data.spellName?.toLowerCase()));
+      if (!sourceItem) throw new Error('Spell not found on actor');
+    } else {
+      const uuid = data.spellUuid || data.spellId;
+      if (!uuid) throw new Error('spellUuid or spellId is required for source=uuid');
+      sourceItem = await this.importDocumentByUuid(uuid);
+    }
+
+    const extraSystem: Record<string, any> = {};
+    if (classItem?.id) {
+      extraSystem.sourceClass = classItem.id;
+    }
+    if (data.preparationMode) {
+      extraSystem.preparation = { ...(sourceItem.system?.preparation || {}), mode: data.preparationMode };
+    }
+
+    const created = await this.cloneItemToActor(actor, sourceItem, extraSystem, classItem ? { classId: classItem.id, className: classItem.name } : {});
+
+    this.auditLog('learnSpell', { actorId: actor.id, spellName: created.name, classId: classItem?.id }, 'success');
+
+    return {
+      success: true,
+      actorId: actor.id,
+      actorName: actor.name,
+      itemId: created.id,
+      itemName: created.name,
+      classId: classItem?.id,
+      className: classItem?.name,
+      preparationMode: data.preparationMode,
+      message: `Added spell ${created.name} to ${actor.name}`,
+    };
+  }
+
+  async levelUp(data: {
+    actorId: string;
+    classId?: string;
+    options?: {
+      chooseSubclass?: string;
+      chooseASI?: Record<string, number>;
+      chooseSpells?: string[];
+      chooseFeatures?: string[];
+    };
+    system?: string;
+  }): Promise<any> {
+    this.validateFoundryState();
+    this.requireDnd5eSystem(data.system);
+
+    const actor = this.resolveActorForProgression(data.actorId);
+    const classItem = await this.resolveClassItem(actor, data.classId);
+
+    const previousCharacterLevel = this.getActorTotalLevel(actor);
+    const previousClassLevel = this.getClassLevel(classItem);
+    const newClassLevel = previousClassLevel + 1;
+    const newCharacterLevel = previousCharacterLevel + 1;
+
+    if (newCharacterLevel > 20) {
+      throw new Error('Maximum level (20) already reached');
+    }
+
+    await classItem.update({ 'system.levels': newClassLevel });
+    await actor.update({ 'system.details.level': newCharacterLevel });
+
+    const grantedFeatures: string[] = [];
+    const learnedSpells: string[] = [];
+    const messages: string[] = [];
+    let appliedASI: Record<string, { from: number; to: number }> | undefined;
+
+    if (data.options?.chooseASI) {
+      const asiResult = await this.applyASI(actor, data.options.chooseASI);
+      if (asiResult.totalPoints > 0) {
+        appliedASI = asiResult.applied;
+        messages.push('Applied Ability Score Improvement');
+      }
+    } else if ([4, 8, 12, 16, 19].includes(newClassLevel)) {
+      messages.push('ASI available - no ability score changes were applied');
+    }
+
+    if (data.options?.chooseFeatures?.length) {
+      for (const featureRef of data.options.chooseFeatures) {
+        const result = await this.addClassFeature({
+          actorId: actor.id,
+          featureUuid: featureRef,
+          classId: classItem.id,
+          source: 'uuid',
+          system: 'dnd5e',
+        });
+        grantedFeatures.push(result.itemName);
+      }
+    }
+
+    if (data.options?.chooseSpells?.length) {
+      for (const spellRef of data.options.chooseSpells) {
+        const result = await this.learnSpell({
+          actorId: actor.id,
+          spellUuid: spellRef,
+          classId: classItem.id,
+          source: 'uuid',
+          system: 'dnd5e',
+        });
+        learnedSpells.push(result.itemName);
+      }
+    }
+
+    if (data.options?.chooseSubclass) {
+      messages.push(`Subclass selection requested: ${data.options.chooseSubclass}`);
+    }
+
+    this.auditLog('levelUp', {
+      actorId: actor.id,
+      classId: classItem.id,
+      previousCharacterLevel,
+      newCharacterLevel,
+      previousClassLevel,
+      newClassLevel,
+    }, 'success');
+
+    return {
+      success: true,
+      actorId: actor.id,
+      actorName: actor.name,
+      classId: classItem.id,
+      className: classItem.name,
+      previousLevel: previousCharacterLevel,
+      newLevel: newCharacterLevel,
+      previousClassLevel,
+      newClassLevel,
+      grantedFeatures,
+      learnedSpells,
+      appliedASI,
+      messages,
+    };
+  }
+
+  async grantXP(data: {
+    actorId: string;
+    amount: number;
+    reason?: string;
+    autoLevelUp?: boolean;
+    classId?: string;
+    options?: {
+      chooseSubclass?: string;
+      chooseASI?: Record<string, number>;
+      chooseSpells?: string[];
+      chooseFeatures?: string[];
+    };
+    system?: string;
+  }): Promise<any> {
+    this.validateFoundryState();
+    this.requireDnd5eSystem(data.system);
+
+    const actor = this.resolveActorForProgression(data.actorId);
+    const currentXp = Number(actor.system?.details?.xp?.value ?? actor.system?.details?.xp ?? 0) || 0;
+    const currentLevel = this.getActorTotalLevel(actor);
+    const amount = Number(data.amount) || 0;
+
+    if (amount <= 0) {
+      throw new Error('XP amount must be positive');
+    }
+
+    const newXp = currentXp + amount;
+    const nextThreshold = currentLevel >= 20 ? null : this.dnd5eXpThresholds[currentLevel] ?? null;
+    const leveledUp = !!(data.autoLevelUp && nextThreshold !== null && newXp >= nextThreshold && currentLevel < 20);
+
+    if (actor.system?.details?.xp && typeof actor.system.details.xp === 'object') {
+      await actor.update({ 'system.details.xp.value': newXp });
+    } else {
+      await actor.update({ 'system.details.xp': newXp });
+    }
+
+    let levelUpResult: any = undefined;
+    if (leveledUp) {
+      levelUpResult = await this.levelUp({
+        actorId: actor.id,
+        classId: data.classId,
+        options: data.options,
+        system: 'dnd5e',
+      });
+    }
+
+    this.auditLog('grantXP', {
+      actorId: actor.id,
+      amount,
+      previousXp: currentXp,
+      newXp,
+      reason: data.reason,
+      autoLevelUp: !!data.autoLevelUp,
+    }, 'success');
+
+    return {
+      success: true,
+      actorId: actor.id,
+      actorName: actor.name,
+      previousXp: currentXp,
+      grantedXp: amount,
+      newXp,
+      currentLevel,
+      nextLevelAt: nextThreshold,
+      canLevelUp: nextThreshold !== null ? newXp >= nextThreshold : false,
+      autoLeveled: leveledUp,
+      reason: data.reason,
+      levelUpResult,
+      message: leveledUp
+        ? `${actor.name} gained ${amount} XP and was leveled up automatically.`
+        : `${actor.name} gained ${amount} XP.`,
+    };
+  }
+
 }

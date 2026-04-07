@@ -42,6 +42,8 @@ import { CombatTrackerTools } from './tools/combat-tracker.js';
 
 import { SceneManagementTools } from './tools/scene-management.js';
 
+import { LevelUpTools } from './tools/level-up.js';
+
 import { DSA5CharacterCreator } from './systems/dsa5/character-creator.js';
 
 const CONTROL_HOST = '127.0.0.1';
@@ -1094,6 +1096,8 @@ async function startBackend(): Promise<void> {
 
   const sceneManagementTools = new SceneManagementTools({ foundryClient, logger });
 
+  const levelUpTools = new LevelUpTools({ foundryClient, logger });
+
   // Initialize mapgen-style backend components for map generation
   let mapGenerationJobQueue: any = null;
   let mapGenerationComfyUIClient: any = null;
@@ -1332,6 +1336,8 @@ async function startBackend(): Promise<void> {
     ...combatTrackerTools.getToolDefinitions(),
 
     ...sceneManagementTools.getToolDefinitions(),
+
+    ...levelUpTools.getToolDefinitions(),
 
     ...mapGenerationTools.getToolDefinitions(),
 
@@ -1826,6 +1832,32 @@ async function startBackend(): Promise<void> {
                 case 'scene:configure-lights':
 
                   result = await sceneManagementTools.handleConfigureLights(args);
+
+                  break;
+
+                // Level-up tools
+
+                case 'actor:level-up':
+
+                  result = await levelUpTools.handleLevelUp(args);
+
+                  break;
+
+                case 'actor:grant-xp':
+
+                  result = await levelUpTools.handleGrantXP(args);
+
+                  break;
+
+                case 'actor:add-class-feature':
+
+                  result = await levelUpTools.handleAddClassFeature(args);
+
+                  break;
+
+                case 'actor:learn-spell':
+
+                  result = await levelUpTools.handleLearnSpell(args);
 
                   break;
 

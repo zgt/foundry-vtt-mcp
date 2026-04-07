@@ -135,6 +135,12 @@ export class QueryHandlers {
     CONFIG.queries[`${modulePrefix}.updateActorItem`] = this.handleUpdateActorItem.bind(this);
     CONFIG.queries[`${modulePrefix}.transferItemBetweenActors`] = this.handleTransferItemBetweenActors.bind(this);
 
+    // Level-up queries
+    CONFIG.queries[`${modulePrefix}.levelUp`] = this.handleLevelUp.bind(this);
+    CONFIG.queries[`${modulePrefix}.grantXP`] = this.handleGrantXP.bind(this);
+    CONFIG.queries[`${modulePrefix}.addClassFeature`] = this.handleAddClassFeature.bind(this);
+    CONFIG.queries[`${modulePrefix}.learnSpell`] = this.handleLearnSpell.bind(this);
+
     // Phase 7: Token manipulation queries
     CONFIG.queries[`${modulePrefix}.move-token`] = this.handleMoveToken.bind(this);
     CONFIG.queries[`${modulePrefix}.update-token`] = this.handleUpdateToken.bind(this);
@@ -2169,6 +2175,62 @@ export class QueryHandlers {
       return await this.dataAccess.transferItemBetweenActors(data);
     } catch (error) {
       throw new Error(`Failed to transfer item between actors: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  private async handleLevelUp(data: any): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+      return await this.dataAccess.levelUp(data);
+    } catch (error) {
+      throw new Error(`Failed to level up actor: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  private async handleGrantXP(data: any): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+      return await this.dataAccess.grantXP(data);
+    } catch (error) {
+      throw new Error(`Failed to grant XP: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  private async handleAddClassFeature(data: any): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+      return await this.dataAccess.addClassFeature(data);
+    } catch (error) {
+      throw new Error(`Failed to add class feature: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  private async handleLearnSpell(data: any): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+      return await this.dataAccess.learnSpell(data);
+    } catch (error) {
+      throw new Error(`Failed to learn spell: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
