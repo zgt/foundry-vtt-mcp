@@ -7927,6 +7927,177 @@ export class FoundryDataAccess {
     }
   }
 
+  // ===== ROLL TABLE METHODS =====
+  /**
+   * Roll a roll table
+   */
+  async rollTable(options: { tableId: string; rolls?: number; formula?: string }): Promise<any> {
+    this.validateFoundryState();
+
+    const table = game.tables.get(options.tableId) ||
+      game.tables.find((t: any) => t.name?.toLowerCase() === options.tableId.toLowerCase());
+    if (!table) {
+      throw new Error(`Roll table not found: ${options.tableId}`);
+    }
+
+    const results: any[] = [];
+    const rollCount = options.rolls || 1;
+
+    for (let i = 0; i < rollCount; i++) {
+      const draw = await table.draw({ displayChat: false });
+      for (const result of draw.results) {
+        results.push({
+          text: result.text,
+          type: result.type,
+          documentId: result.documentId,
+          documentCollection: result.documentCollection,
+          weight: result.weight,
+          range: [result.range[0], result.range[1]],
+        });
+      }
+    }
+
+    return {
+      success: true,
+      tableId: table.id,
+      tableName: table.name,
+      formula: options.formula || table.formula,
+      rolls: results,
+    };
+  }
+
+  /**
+   * List roll tables with optional filtering
+   */
+  async listRollTables(options: { folderId?: string; search?: string } = {}): Promise<any[]> {
+    this.validateFoundryState();
+
+    let tables = game.tables.contents || [];
+
+    if (options.folderId) {
+      tables = tables.filter((t: any) => t.folder?.id === options.folderId);
+    }
+
+    if (options.search) {
+      const searchLower = options.search.toLowerCase();
+      tables = tables.filter((t: any) => t.name.toLowerCase().includes(searchLower));
+    }
+
+    return tables.map((t: any) => ({
+      id: t.id,
+      name: t.name,
+      folder: t.folder?.name || 'Root',
+      formula: t.formula,
+      results: t.results.size,
+      description: t.description,
+    }));
+  }
+
+  /**
+   * Create a new roll table
+   */
+  async createRollTable(data: {
+    name: string;
+    formula?: string;
+    description?: string;
+    results?: Array<{
+      range: [number, number];
+      text: string;
+      weight?: number;
+      type?: number;
+      documentCollection?: string;
+      documentId?: string;
+    }>;
+  }): Promise<any> {
+    this.validateFoundryState();
+
+    const rollTableData: any = {
+      name: data.name,
+      formula: data.formula || '1d20',
+      description: data.description || '',
+      results: [],
+    };
+
+    if (data.results) {
+      rollTableData.results = data.results.map(r => ({
+        range: r.range,
+        text: r.text,
+        weight: r.weight || 1,
+        type: r.type || 0,
+        ...(r.documentCollection && { documentCollection: r.documentCollection }),
+        ...(r.documentId && { documentId: r.documentId }),
+      }));
+    }
+
+    const table = await RollTable.create(rollTableData);
+
+    return {
+      success: true,
+      tableId: table.id,
+      name: table.name,
+      formula: table.formula,
+      results: table.results.size,
+    };
+  }
+
+  /**
+   * Add a result to an existing roll table
+   */
+  async addRollTableResult(data: { tableId: string; result: { range?: [number, number]; text: string; weight?: number; type?: number; documentCollection?: string; documentId?: string } }): Promise<any> {
+    this.validateFoundryState();
+
+    const table = game.tables.get(data.tableId);
+    if (!table) {
+      throw new Error('Roll table not found');
+    }
+
+    const r = data.result;
+    let range = r.range;
+    if (!range) {
+      const max = Math.max(...Array.from(table.results.values()).map((res: any) => res.range[1]), 0);
+      range = [max + 1, max + 1];
+    }
+
+    const resultData: any = {
+      range,
+      text: r.text,
+      weight: r.weight || 1,
+      type: r.type || 0,
+    };
+
+    if (r.documentCollection) resultData.documentCollection = r.documentCollection;
+    if (r.documentId) resultData.documentId = r.documentId;
+
+    await table.createEmbeddedDocuments('RollTableResult', [resultData]);
+
+    return {
+      success: true,
+      tableId: table.id,
+      addedResult: resultData,
+      totalResults: table.results.size + 1,
+    };
+  }
+
+  /**
+   * Delete a roll table
+   */
+  async deleteRollTable(data: { tableId: string }): Promise<any> {
+    this.validateFoundryState();
+
+    const table = game.tables.get(data.tableId);
+    if (!table) {
+      throw new Error('Roll table not found');
+    }
+
+    await table.delete();
+
+    return {
+      success: true,
+      tableId: data.tableId,
+      deleted: true,
+    };
+  }
+
   /**
    * Create a macro
    */

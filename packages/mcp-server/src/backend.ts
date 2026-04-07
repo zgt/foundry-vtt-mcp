@@ -34,6 +34,8 @@ import { OwnershipTools } from './tools/ownership.js';
 
 import { CurrencyTools } from './tools/currency.js';
 
+import { RollTableTools } from './tools/rolltables.js';
+
 import { MapGenerationTools } from './tools/map-generation.js';
 
 import { TokenManipulationTools } from './tools/token-manipulation.js';
@@ -1094,6 +1096,8 @@ async function startBackend(): Promise<void> {
 
   const currencyTools = new CurrencyTools({ foundryClient, logger });
 
+  const rollTableTools = new RollTableTools({ foundryClient, logger });
+
   const tokenManipulationTools = new TokenManipulationTools({ foundryClient, logger });
   const actorAttributesTools = new ActorAttributesTools({ foundryClient, logger });
   const actorInventoryTools = new ActorInventoryTools({ foundryClient, logger });
@@ -1338,6 +1342,8 @@ async function startBackend(): Promise<void> {
     ...ownershipTools.getToolDefinitions(),
 
     ...currencyTools.getToolDefinitions(),
+
+    ...rollTableTools.getToolDefinitions(),
 
     ...tokenManipulationTools.getToolDefinitions(),
     ...actorInventoryTools.getToolDefinitions(),
@@ -1660,6 +1666,38 @@ async function startBackend(): Promise<void> {
                 case 'actor:get-wealth':
 
                   result = await currencyTools.handleGetWealth(args);
+
+                  break;
+
+                // Roll table tools
+
+                case 'rolltable:roll':
+
+                  result = await rollTableTools.handleRollTableRoll(args);
+
+                  break;
+
+                case 'rolltable:list':
+
+                  result = await rollTableTools.handleRollTableList(args);
+
+                  break;
+
+                case 'rolltable:create':
+
+                  result = await rollTableTools.handleRollTableCreate(args);
+
+                  break;
+
+                case 'rolltable:add-result':
+
+                  result = await rollTableTools.handleRollTableAddResult(args);
+
+                  break;
+
+                case 'rolltable:delete':
+
+                  result = await rollTableTools.handleRollTableDelete(args);
 
                   break;
 

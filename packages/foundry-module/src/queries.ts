@@ -154,6 +154,13 @@ export class QueryHandlers {
     CONFIG.queries[`${modulePrefix}.updateMacro`] = this.handleUpdateMacro.bind(this);
     CONFIG.queries[`${modulePrefix}.deleteMacro`] = this.handleDeleteMacro.bind(this);
 
+    // Roll table queries
+    CONFIG.queries[`${modulePrefix}.rolltable:roll`] = this.handleRollTableRoll.bind(this);
+    CONFIG.queries[`${modulePrefix}.rolltable:list`] = this.handleRollTableList.bind(this);
+    CONFIG.queries[`${modulePrefix}.rolltable:create`] = this.handleRollTableCreate.bind(this);
+    CONFIG.queries[`${modulePrefix}.rolltable:add-result`] = this.handleRollTableAddResult.bind(this);
+    CONFIG.queries[`${modulePrefix}.rolltable:delete`] = this.handleRollTableDelete.bind(this);
+
     // Phase 7: Token manipulation queries
     CONFIG.queries[`${modulePrefix}.move-token`] = this.handleMoveToken.bind(this);
     CONFIG.queries[`${modulePrefix}.update-token`] = this.handleUpdateToken.bind(this);
@@ -2341,6 +2348,93 @@ export class QueryHandlers {
       return await this.dataAccess.learnSpell(data);
     } catch (error) {
       throw new Error(`Failed to learn spell: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  // ===== ROLL TABLE QUERIES =====
+  /**
+   * Handle roll table execution
+   */
+  private async handleRollTableRoll(data: { tableId: string; rolls?: number; formula?: string }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) return { error: 'Access denied', success: false };
+      this.dataAccess.validateFoundryState();
+      if (!data.tableId) throw new Error('tableId is required');
+      return await this.dataAccess.rollTable(data);
+    } catch (error) {
+      throw new Error(`Failed to roll table: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle list roll tables
+   */
+  private async handleRollTableList(data: { folderId?: string; search?: string }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) return { error: 'Access denied', success: false };
+      this.dataAccess.validateFoundryState();
+      return await this.dataAccess.listRollTables(data);
+    } catch (error) {
+      throw new Error(`Failed to list roll tables: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle create roll table
+   */
+  private async handleRollTableCreate(data: {
+    name: string;
+    formula?: string;
+    description?: string;
+    results?: Array<{
+      range: [number, number];
+      text: string;
+      weight?: number;
+      type?: number;
+      documentCollection?: string;
+      documentId?: string;
+    }>;
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) return { error: 'Access denied', success: false };
+      this.dataAccess.validateFoundryState();
+      if (!data.name) throw new Error('name is required');
+      return await this.dataAccess.createRollTable(data);
+    } catch (error) {
+      throw new Error(`Failed to create roll table: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle add result to roll table
+   */
+  private async handleRollTableAddResult(data: { tableId: string; result: { range?: [number, number]; text: string; weight?: number; type?: number; documentCollection?: string; documentId?: string } }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) return { error: 'Access denied', success: false };
+      this.dataAccess.validateFoundryState();
+      if (!data.tableId) throw new Error('tableId is required');
+      return await this.dataAccess.addRollTableResult(data);
+    } catch (error) {
+      throw new Error(`Failed to add result to roll table: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle delete roll table
+   */
+  private async handleRollTableDelete(data: { tableId: string }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) return { error: 'Access denied', success: false };
+      this.dataAccess.validateFoundryState();
+      if (!data.tableId) throw new Error('tableId is required');
+      return await this.dataAccess.deleteRollTable(data);
+    } catch (error) {
+      throw new Error(`Failed to delete roll table: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
