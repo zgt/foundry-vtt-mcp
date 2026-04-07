@@ -262,6 +262,58 @@ interface TokenPlacementResult {
   errors?: string[] | undefined;
 }
 
+interface AddItemRequest {
+  actorId: string;
+  source: { compendiumId: string; itemId: string } | { itemData: Record<string, unknown> };
+  quantity?: number | undefined;
+  equipped?: boolean | undefined;
+  attuned?: boolean | undefined;
+}
+
+interface AddItemResult {
+  success: boolean;
+  itemId: string;
+  itemName: string;
+  actorId: string;
+  actorName: string;
+  quantity: number;
+}
+
+interface RemoveItemRequest {
+  actorId: string;
+  itemId: string;
+  quantity?: number | undefined;
+}
+
+interface RemoveItemResult {
+  success: boolean;
+  removedItemId: string;
+  removedQuantity: number;
+  remainingQuantity: number;
+  deleted: boolean;
+  actorId: string;
+  actorName: string;
+}
+
+interface UpdateActorItemRequest {
+  actorId: string;
+  itemId: string;
+  updates: {
+    equipped?: boolean | undefined;
+    attuned?: boolean | undefined;
+    quantity?: number | undefined;
+    name?: string | undefined;
+    description?: string | undefined;
+  };
+}
+
+interface TransferItemRequest {
+  sourceActorId: string;
+  targetActorId: string;
+  itemId: string;
+  quantity?: number | undefined;
+}
+
 /**
  * Persistent Enhanced Creature Index System
  * Stores pre-computed creature data in JSON file within Foundry world directory for instant filtering
@@ -5094,6 +5146,334 @@ export class FoundryDataAccess {
       };
     } catch (error) {
       throw new Error(`Failed to switch scene: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  private getItemQuantity(item: any): number {
+    const quantity = item?.system?.quantity;
+    return typeof quantity === 'number' && Number.isFinite(quantity) ? quantity : 1;
+  }
+
+  private applyItemStateOverrides(itemData: any, options: { quantity?: number; equipped?: boolean; attuned?: boolean }): any {
+    const cloned = foundry.utils.deepClone(itemData);
+    if (!cloned.system || typeof cloned.system !== 'object') {
+      cloned.system = {};
+    }
+
+    if (options.quantity !== undefined) {
+      cloned.system.quantity = options.quantity;
+    }
+
+    if (options.equipped !== undefined) {
+      cloned.system.equipped = options.equipped;
+    }
+
+    if (options.attuned !== undefined) {
+      if (typeof cloned.system.attunement === 'number') {
+        cloned.system.attunement = options.attuned ? 2 : 0;
+      } else if (cloned.system.attunement !== undefined) {
+        cloned.system.attunement = options.attuned;
+      } else if ((game.system as any)?.id === 'dnd5e') {
+        cloned.system.attunement = options.attuned ? 2 : 0;
+      }
+    }
+
+    return cloned;
+  }
+
+  private buildItemUpdateData(updates: {
+    equipped?: boolean;
+    attuned?: boolean;
+    quantity?: number;
+    name?: string;
+    description?: string;
+  }, currentItem: any): Record<string, unknown> {
+    const updateData: Record<string, unknown> = {};
+
+    if (updates.name !== undefined) {
+      updateData.name = updates.name;
+    }
+
+    if (updates.quantity !== undefined) {
+      updateData['system.quantity'] = updates.quantity;
+    }
+
+    if (updates.equipped !== undefined) {
+      updateData['system.equipped'] = updates.equipped;
+    }
+
+    if (updates.attuned !== undefined) {
+      const currentAttunement = currentItem?.system?.attunement;
+      if (typeof currentAttunement === 'number' || (game.system as any)?.id === 'dnd5e') {
+        updateData['system.attunement'] = updates.attuned ? 2 : 0;
+      } else {
+        updateData['system.attunement'] = updates.attuned;
+      }
+    }
+
+    if (updates.description !== undefined) {
+      const descriptionValue = currentItem?.system?.description?.value;
+      if (descriptionValue !== undefined || typeof currentItem?.system?.description === 'object') {
+        updateData['system.description.value'] = updates.description;
+      } else {
+        updateData['system.description'] = updates.description;
+      }
+    }
+
+    return updateData;
+  }
+
+  private findMergeableTargetItem(targetActor: any, sourceItem: any): any {
+    return targetActor.items.find((candidate: any) =>
+      candidate.name === sourceItem.name && candidate.type === sourceItem.type
+    );
+  }
+
+  /**
+   * Add an item to an actor inventory from compendium or raw item data
+   */
+  async addItemToActor(request: AddItemRequest): Promise<AddItemResult> {
+    this.validateFoundryState();
+
+    try {
+      const actor = this.findActorByIdentifier(request.actorId);
+      if (!actor) {
+        throw new Error(`Actor not found: ${request.actorId}`);
+      }
+
+      let itemData: any;
+      if ('compendiumId' in request.source) {
+        const pack = game.packs.get(request.source.compendiumId);
+        if (!pack) {
+          throw new Error(`Compendium pack not found: ${request.source.compendiumId}`);
+        }
+
+        const sourceDocument = await pack.getDocument(request.source.itemId);
+        if (!sourceDocument) {
+          throw new Error(`Item not found in compendium: ${request.source.itemId}`);
+        }
+        if (sourceDocument.documentName !== 'Item') {
+          throw new Error(`Compendium document is not an Item: ${request.source.itemId}`);
+        }
+
+        itemData = sourceDocument.toObject();
+      } else {
+        itemData = foundry.utils.deepClone(request.source.itemData);
+      }
+
+      itemData = this.applyItemStateOverrides(itemData, {
+        quantity: request.quantity ?? this.getItemQuantity(itemData),
+        equipped: request.equipped,
+        attuned: request.attuned,
+      });
+
+      delete itemData._id;
+      delete itemData.id;
+
+      const created = await actor.createEmbeddedDocuments('Item', [itemData]);
+      const createdItem = created?.[0];
+      if (!createdItem) {
+        throw new Error('Failed to create item on actor');
+      }
+
+      const result: AddItemResult = {
+        success: true,
+        itemId: createdItem.id,
+        itemName: createdItem.name,
+        actorId: actor.id,
+        actorName: actor.name,
+        quantity: this.getItemQuantity(createdItem),
+      };
+
+      this.auditLog('addItemToActor', request, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('addItemToActor', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  /**
+   * Remove an item, or reduce quantity on a stackable item
+   */
+  async removeItemFromActor(request: RemoveItemRequest): Promise<RemoveItemResult> {
+    this.validateFoundryState();
+
+    try {
+      const actor = this.findActorByIdentifier(request.actorId);
+      if (!actor) {
+        throw new Error(`Actor not found: ${request.actorId}`);
+      }
+
+      const item = actor.items.get(request.itemId);
+      if (!item) {
+        throw new Error(`Item not found on actor: ${request.itemId}`);
+      }
+
+      const currentQuantity = this.getItemQuantity(item);
+      const removeQuantity = request.quantity ?? currentQuantity;
+      if (removeQuantity <= 0) {
+        throw new Error('quantity must be greater than 0');
+      }
+      if (removeQuantity > currentQuantity) {
+        throw new Error(`Insufficient quantity: requested ${removeQuantity}, available ${currentQuantity}`);
+      }
+
+      let remainingQuantity = 0;
+      let deleted = false;
+
+      if (removeQuantity < currentQuantity) {
+        remainingQuantity = currentQuantity - removeQuantity;
+        await item.update({ 'system.quantity': remainingQuantity });
+      } else {
+        await actor.deleteEmbeddedDocuments('Item', [request.itemId]);
+        deleted = true;
+      }
+
+      const result: RemoveItemResult = {
+        success: true,
+        removedItemId: request.itemId,
+        removedQuantity: removeQuantity,
+        remainingQuantity,
+        deleted,
+        actorId: actor.id,
+        actorName: actor.name,
+      };
+
+      this.auditLog('removeItemFromActor', request, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('removeItemFromActor', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  /**
+   * Update an embedded actor item
+   */
+  async updateActorItem(request: UpdateActorItemRequest): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      const actor = this.findActorByIdentifier(request.actorId);
+      if (!actor) {
+        throw new Error(`Actor not found: ${request.actorId}`);
+      }
+
+      const item = actor.items.get(request.itemId);
+      if (!item) {
+        throw new Error(`Item not found on actor: ${request.itemId}`);
+      }
+
+      const updateData = this.buildItemUpdateData(request.updates, item);
+      if (Object.keys(updateData).length === 0) {
+        throw new Error('No valid item updates provided');
+      }
+
+      const updatedItem = await item.update(updateData as any);
+      const result = {
+        success: true,
+        actorId: actor.id,
+        actorName: actor.name,
+        item: {
+          id: updatedItem.id,
+          name: updatedItem.name,
+          type: updatedItem.type,
+          quantity: this.getItemQuantity(updatedItem),
+          equipped: updatedItem.system?.equipped,
+          attunement: updatedItem.system?.attunement,
+          description: updatedItem.system?.description?.value || updatedItem.system?.description,
+          system: this.sanitizeData(updatedItem.system),
+        },
+      };
+
+      this.auditLog('updateActorItem', request, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('updateActorItem', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
+    }
+  }
+
+  /**
+   * Transfer an item between actors, merging compatible stacks when possible
+   */
+  async transferItemBetweenActors(request: TransferItemRequest): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      const sourceActor = this.findActorByIdentifier(request.sourceActorId);
+      if (!sourceActor) {
+        throw new Error(`Source actor not found: ${request.sourceActorId}`);
+      }
+
+      const targetActor = this.findActorByIdentifier(request.targetActorId);
+      if (!targetActor) {
+        throw new Error(`Target actor not found: ${request.targetActorId}`);
+      }
+
+      const sourceItem = sourceActor.items.get(request.itemId);
+      if (!sourceItem) {
+        throw new Error(`Item not found on source actor: ${request.itemId}`);
+      }
+
+      const currentQuantity = this.getItemQuantity(sourceItem);
+      const transferQuantity = request.quantity ?? currentQuantity;
+      if (transferQuantity <= 0) {
+        throw new Error('quantity must be greater than 0');
+      }
+      if (transferQuantity > currentQuantity) {
+        throw new Error(`Insufficient quantity: requested ${transferQuantity}, available ${currentQuantity}`);
+      }
+
+      const existingTargetItem = this.findMergeableTargetItem(targetActor, sourceItem);
+      let newItemId = existingTargetItem?.id;
+
+      if (existingTargetItem) {
+        await existingTargetItem.update({
+          'system.quantity': this.getItemQuantity(existingTargetItem) + transferQuantity,
+        });
+      } else {
+        const itemData = this.applyItemStateOverrides(sourceItem.toObject(), {
+          quantity: transferQuantity,
+        });
+        delete itemData._id;
+        delete itemData.id;
+
+        const created = await targetActor.createEmbeddedDocuments('Item', [itemData]);
+        const createdItem = created?.[0];
+        if (!createdItem) {
+          throw new Error('Failed to create transferred item on target actor');
+        }
+        newItemId = createdItem.id;
+      }
+
+      let sourceRemaining = 0;
+      if (transferQuantity < currentQuantity) {
+        sourceRemaining = currentQuantity - transferQuantity;
+        await sourceItem.update({ 'system.quantity': sourceRemaining });
+      } else {
+        await sourceActor.deleteEmbeddedDocuments('Item', [sourceItem.id]);
+      }
+
+      const result = {
+        success: true,
+        newItemId,
+        itemName: sourceItem.name,
+        quantityTransferred: transferQuantity,
+        sourceActorId: sourceActor.id,
+        sourceActorName: sourceActor.name,
+        targetActorId: targetActor.id,
+        targetActorName: targetActor.name,
+        sourceRemaining,
+        merged: !!existingTargetItem,
+      };
+
+      this.auditLog('transferItemBetweenActors', request, 'success');
+      return result;
+    } catch (error) {
+      this.auditLog('transferItemBetweenActors', request, 'failure', error instanceof Error ? error.message : 'Unknown error');
+      throw error;
     }
   }
 

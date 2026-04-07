@@ -34,6 +34,8 @@ import { MapGenerationTools } from './tools/map-generation.js';
 
 import { TokenManipulationTools } from './tools/token-manipulation.js';
 
+import { ActorInventoryTools } from './tools/actor-inventory.js';
+
 import { DSA5CharacterCreator } from './systems/dsa5/character-creator.js';
 
 const CONTROL_HOST = '127.0.0.1';
@@ -1078,6 +1080,8 @@ async function startBackend(): Promise<void> {
 
   const tokenManipulationTools = new TokenManipulationTools({ foundryClient, logger });
 
+  const actorInventoryTools = new ActorInventoryTools({ foundryClient, logger });
+
   // Initialize mapgen-style backend components for map generation
   let mapGenerationJobQueue: any = null;
   let mapGenerationComfyUIClient: any = null;
@@ -1308,6 +1312,8 @@ async function startBackend(): Promise<void> {
     ...ownershipTools.getToolDefinitions(),
 
     ...tokenManipulationTools.getToolDefinitions(),
+
+    ...actorInventoryTools.getToolDefinitions(),
 
     ...mapGenerationTools.getToolDefinitions(),
 
@@ -1600,6 +1606,32 @@ async function startBackend(): Promise<void> {
                 case 'get-available-conditions':
 
                   result = await tokenManipulationTools.handleGetAvailableConditions(args);
+
+                  break;
+
+                // Actor inventory tools
+
+                case 'actor:add-item':
+
+                  result = await actorInventoryTools.handleAddItem(args);
+
+                  break;
+
+                case 'actor:remove-item':
+
+                  result = await actorInventoryTools.handleRemoveItem(args);
+
+                  break;
+
+                case 'actor:update-item':
+
+                  result = await actorInventoryTools.handleUpdateItem(args);
+
+                  break;
+
+                case 'actor:transfer-item':
+
+                  result = await actorInventoryTools.handleTransferItem(args);
 
                   break;
 

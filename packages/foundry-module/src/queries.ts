@@ -98,6 +98,12 @@ export class QueryHandlers {
     // Character search queries
     CONFIG.queries[`${modulePrefix}.searchCharacterItems`] = this.handleSearchCharacterItems.bind(this);
 
+    // Actor inventory queries
+    CONFIG.queries[`${modulePrefix}.addItemToActor`] = this.handleAddItemToActor.bind(this);
+    CONFIG.queries[`${modulePrefix}.removeItemFromActor`] = this.handleRemoveItemFromActor.bind(this);
+    CONFIG.queries[`${modulePrefix}.updateActorItem`] = this.handleUpdateActorItem.bind(this);
+    CONFIG.queries[`${modulePrefix}.transferItemBetweenActors`] = this.handleTransferItemBetweenActors.bind(this);
+
     // Phase 7: Token manipulation queries
     CONFIG.queries[`${modulePrefix}.move-token`] = this.handleMoveToken.bind(this);
     CONFIG.queries[`${modulePrefix}.update-token`] = this.handleUpdateToken.bind(this);
@@ -1357,6 +1363,137 @@ export class QueryHandlers {
       });
     } catch (error) {
       throw new Error(`Failed to search character items: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle add item to actor request
+   */
+  private async handleAddItemToActor(data: {
+    actorId: string;
+    source: { compendiumId: string; itemId: string } | { itemData: Record<string, unknown> };
+    quantity?: number;
+    equipped?: boolean;
+    attuned?: boolean;
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId) {
+        throw new Error('actorId is required');
+      }
+      if (!data.source) {
+        throw new Error('source is required');
+      }
+
+      return await this.dataAccess.addItemToActor(data);
+    } catch (error) {
+      throw new Error(`Failed to add item to actor: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle remove item from actor request
+   */
+  private async handleRemoveItemFromActor(data: {
+    actorId: string;
+    itemId: string;
+    quantity?: number;
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId) {
+        throw new Error('actorId is required');
+      }
+      if (!data.itemId) {
+        throw new Error('itemId is required');
+      }
+
+      return await this.dataAccess.removeItemFromActor(data);
+    } catch (error) {
+      throw new Error(`Failed to remove item from actor: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle update actor item request
+   */
+  private async handleUpdateActorItem(data: {
+    actorId: string;
+    itemId: string;
+    updates: {
+      equipped?: boolean;
+      attuned?: boolean;
+      quantity?: number;
+      name?: string;
+      description?: string;
+    };
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.actorId) {
+        throw new Error('actorId is required');
+      }
+      if (!data.itemId) {
+        throw new Error('itemId is required');
+      }
+      if (!data.updates) {
+        throw new Error('updates is required');
+      }
+
+      return await this.dataAccess.updateActorItem(data);
+    } catch (error) {
+      throw new Error(`Failed to update actor item: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle transfer item between actors request
+   */
+  private async handleTransferItemBetweenActors(data: {
+    sourceActorId: string;
+    targetActorId: string;
+    itemId: string;
+    quantity?: number;
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.sourceActorId) {
+        throw new Error('sourceActorId is required');
+      }
+      if (!data.targetActorId) {
+        throw new Error('targetActorId is required');
+      }
+      if (!data.itemId) {
+        throw new Error('itemId is required');
+      }
+
+      return await this.dataAccess.transferItemBetweenActors(data);
+    } catch (error) {
+      throw new Error(`Failed to transfer item between actors: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
