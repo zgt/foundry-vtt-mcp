@@ -28,6 +28,8 @@ import { JournalAdvancedTools } from './tools/journal-advanced.js';
 
 import { DiceRollTools } from './tools/dice-roll.js';
 
+import { ChatTools } from './tools/chat.js';
+
 import { CampaignManagementTools } from './tools/campaign-management.js';
 
 import { OwnershipTools } from './tools/ownership.js';
@@ -1090,6 +1092,8 @@ async function startBackend(): Promise<void> {
 
   const diceRollTools = new DiceRollTools({ foundryClient, logger });
 
+  const chatTools = new ChatTools({ foundryClient, logger });
+
   const campaignManagementTools = new CampaignManagementTools(foundryClient, logger);
 
   const ownershipTools = new OwnershipTools({ foundryClient, logger });
@@ -1336,6 +1340,8 @@ async function startBackend(): Promise<void> {
     ...journalAdvancedTools.getToolDefinitions(),
 
     ...diceRollTools.getToolDefinitions(),
+
+    ...chatTools.getToolDefinitions(),
 
     ...campaignManagementTools.getToolDefinitions(),
 
@@ -1612,6 +1618,38 @@ async function startBackend(): Promise<void> {
                 case 'request-player-rolls':
 
                   result = await diceRollTools.handleRequestPlayerRolls(args);
+
+                  break;
+
+                // Chat and notification tools
+
+                case 'chat:send-message':
+
+                  result = await chatTools.handleSendMessage(args);
+
+                  break;
+
+                case 'chat:send-emote':
+
+                  result = await chatTools.handleSendEmote(args);
+
+                  break;
+
+                case 'chat:send-whisper':
+
+                  result = await chatTools.handleSendWhisper(args);
+
+                  break;
+
+                case 'ui:show-notification':
+
+                  result = await chatTools.handleShowNotification(args);
+
+                  break;
+
+                case 'chat:clear':
+
+                  result = await chatTools.handleClearChat(args);
 
                   break;
 

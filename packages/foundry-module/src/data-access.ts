@@ -4900,6 +4900,260 @@ export class FoundryDataAccess {
   }
 
   /**
+   * Resolve an actor by ID, exact name, or partial name.
+   */
+  private resolveActorByIdentifier(identifier: string): any | null {
+    const trimmed = identifier?.trim();
+    if (!trimmed) return null;
+
+    return game.actors?.get(trimmed) ||
+      game.actors?.getName(trimmed) ||
+      game.actors?.find((actor: Actor) => actor.name?.toLowerCase() === trimmed.toLowerCase()) ||
+      game.actors?.find((actor: Actor) => actor.name?.toLowerCase().includes(trimmed.toLowerCase())) ||
+      null;
+  }
+
+  /**
+   * Resolve a user by ID, exact name, or partial name.
+   */
+  private resolveUserByIdentifier(identifier: string): User | null {
+    const trimmed = identifier?.trim();
+    if (!trimmed) return null;
+
+    return game.users?.get(trimmed) ||
+      game.users?.getName(trimmed) ||
+      game.users?.find((user: User) => user.name?.toLowerCase() === trimmed.toLowerCase()) ||
+      game.users?.find((user: User) => user.name?.toLowerCase().includes(trimmed.toLowerCase())) ||
+      null;
+  }
+
+  /**
+   * Map MCP chat message type to Foundry chat type.
+   */
+  private getChatMessageType(type?: string): number {
+    switch (type) {
+      case 'ooc':
+        return CONST.CHAT_MESSAGE_TYPES.OOC;
+      case 'emote':
+        return CONST.CHAT_MESSAGE_TYPES.EMOTE;
+      default:
+        return CONST.CHAT_MESSAGE_TYPES.IC;
+    }
+  }
+
+  /**
+   * Send a chat message.
+   */
+  async sendChatMessage(data: {
+    content: string;
+    speaker?: { actor?: string; alias?: string; token?: string };
+    type?: 'ic' | 'ooc' | 'emote';
+    whisper?: string[];
+    flavor?: string;
+    roll?: { formula: string };
+  }): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      const messageData: Record<string, any> = {
+        content: data.content,
+        type: this.getChatMessageType(data.type),
+      };
+
+      if (data.speaker) {
+        const speaker: Record<string, any> = {};
+
+        if (data.speaker.actor) {
+          const actor = this.resolveActorByIdentifier(data.speaker.actor);
+          if (actor) {
+            speaker.actor = actor.id;
+            speaker.alias = data.speaker.alias || actor.name;
+          } else if (data.speaker.alias) {
+            speaker.alias = data.speaker.alias;
+          }
+        } else if (data.speaker.alias) {
+          speaker.alias = data.speaker.alias;
+        }
+
+        if (data.speaker.token) {
+          speaker.token = data.speaker.token;
+        }
+
+        if (Object.keys(speaker).length > 0) {
+          messageData.speaker = speaker;
+        }
+      }
+
+      if (!messageData.speaker) {
+        messageData.speaker = {
+          alias: game.user?.name || 'GM',
+        };
+      }
+
+      if (Array.isArray(data.whisper) && data.whisper.length > 0) {
+        const whisperIds = data.whisper
+          .map((recipient) => this.resolveUserByIdentifier(recipient)?.id)
+          .filter((id): id is string => Boolean(id));
+
+        if (whisperIds.length > 0) {
+          messageData.whisper = [...new Set(whisperIds)];
+        }
+      }
+
+      if (data.flavor) {
+        messageData.flavor = data.flavor;
+      }
+
+      if (data.roll?.formula) {
+        const roll = new Roll(data.roll.formula);
+        await roll.evaluate();
+        messageData.roll = roll;
+        if (!data.content?.trim()) {
+          messageData.content = String(roll.total ?? '');
+        }
+      }
+
+      const message = await ChatMessage.create(messageData);
+
+      return {
+        success: true,
+        messageId: message?.id,
+        type: data.type || 'ic',
+        whispered: Array.isArray(messageData.whisper) ? messageData.whisper.length : 0,
+      };
+    } catch (error) {
+      throw new Error(`Failed to send chat message: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Send an emote message.
+   */
+  async sendEmote(data: { content: string; speaker?: string }): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      const speaker: Record<string, any> = {};
+
+      if (data.speaker) {
+        const actor = this.resolveActorByIdentifier(data.speaker);
+        if (actor) {
+          speaker.actor = actor.id;
+          speaker.alias = actor.name;
+        } else {
+          speaker.alias = data.speaker;
+        }
+      } else {
+        speaker.alias = game.user?.name || 'GM';
+      }
+
+      const message = await ChatMessage.create({
+        content: data.content,
+        type: CONST.CHAT_MESSAGE_TYPES.EMOTE,
+        speaker,
+      });
+
+      return {
+        success: true,
+        messageId: message?.id,
+      };
+    } catch (error) {
+      throw new Error(`Failed to send emote: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Send a whisper message.
+   */
+  async sendWhisper(data: { content: string; recipients: string[]; speaker?: string }): Promise<any> {
+    this.validateFoundryState();
+
+    try {
+      const whisperIds = data.recipients
+        .map((recipient) => this.resolveUserByIdentifier(recipient)?.id)
+        .filter((id): id is string => Boolean(id));
+
+      const uniqueWhisperIds = [...new Set(whisperIds)];
+
+      if (uniqueWhisperIds.length === 0) {
+        throw new Error('No valid recipients found');
+      }
+
+      const message = await ChatMessage.create({
+        content: data.content,
+        type: CONST.CHAT_MESSAGE_TYPES.WHISPER,
+        whisper: uniqueWhisperIds,
+        speaker: {
+          alias: data.speaker || game.user?.name || 'GM',
+        },
+      });
+
+      return {
+        success: true,
+        messageId: message?.id,
+        recipients: uniqueWhisperIds.length,
+      };
+    } catch (error) {
+      throw new Error(`Failed to send whisper: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Show a Foundry notification.
+   */
+  async showNotification(data: { message: string; type?: 'info' | 'warning' | 'error'; permanent?: boolean; console?: boolean }): Promise<any> {
+    this.validateFoundryState();
+
+    const type = data.type || 'info';
+    const options = {
+      permanent: data.permanent || false,
+      console: data.console !== false,
+    };
+
+    switch (type) {
+      case 'error':
+        ui.notifications?.error(data.message, options);
+        break;
+      case 'warning':
+        ui.notifications?.warn(data.message, options);
+        break;
+      default:
+        ui.notifications?.info(data.message, options);
+        break;
+    }
+
+    return {
+      success: true,
+      type,
+      message: data.message,
+    };
+  }
+
+  /**
+   * Clear all chat messages.
+   */
+  async clearChat(data: { confirm: boolean }): Promise<any> {
+    this.validateFoundryState();
+
+    if (!data.confirm) {
+      throw new Error('Must pass confirm=true to clear chat');
+    }
+
+    const messageIds = (game.messages?.contents || [])
+      .map((message: any) => message.id)
+      .filter((id: string | undefined): id is string => Boolean(id));
+
+    if (messageIds.length > 0) {
+      await ChatMessage.deleteDocuments(messageIds);
+    }
+
+    return {
+      success: true,
+      clearedCount: messageIds.length,
+    };
+  }
+
+  /**
    * Get enhanced creature index for campaign analysis
    */
   async getEnhancedCreatureIndex(): Promise<any[]> {

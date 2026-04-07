@@ -73,6 +73,13 @@ export class QueryHandlers {
     // Phase 4: Dice roll queries
     CONFIG.queries[`${modulePrefix}.request-player-rolls`] = this.handleRequestPlayerRolls.bind(this);
 
+    // Phase 5.3: Chat and notifications
+    CONFIG.queries[`${modulePrefix}.sendChatMessage`] = this.handleSendChatMessage.bind(this);
+    CONFIG.queries[`${modulePrefix}.sendChatEmote`] = this.handleSendChatEmote.bind(this);
+    CONFIG.queries[`${modulePrefix}.sendChatWhisper`] = this.handleSendChatWhisper.bind(this);
+    CONFIG.queries[`${modulePrefix}.showNotification`] = this.handleShowNotification.bind(this);
+    CONFIG.queries[`${modulePrefix}.clearChat`] = this.handleClearChat.bind(this);
+
     // Enhanced creature index for campaign analysis
     CONFIG.queries[`${modulePrefix}.getEnhancedCreatureIndex`] = this.handleGetEnhancedCreatureIndex.bind(this);
     
@@ -807,6 +814,126 @@ export class QueryHandlers {
       return await this.dataAccess.requestPlayerRolls(data);
     } catch (error) {
       throw new Error(`Failed to request player rolls: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle send chat message request
+   */
+  async handleSendChatMessage(data: {
+    content: string;
+    speaker?: { actor?: string; alias?: string; token?: string };
+    type?: 'ic' | 'ooc' | 'emote';
+    whisper?: string[];
+    flavor?: string;
+    roll?: { formula: string };
+  }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (typeof data.content !== 'string') {
+        throw new Error('content is required and must be a string');
+      }
+
+      return await this.dataAccess.sendChatMessage(data);
+    } catch (error) {
+      throw new Error(`Failed to send chat message: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle send emote request
+   */
+  async handleSendChatEmote(data: { content: string; speaker?: string }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.content || typeof data.content !== 'string') {
+        throw new Error('content is required and must be a string');
+      }
+
+      return await this.dataAccess.sendEmote(data);
+    } catch (error) {
+      throw new Error(`Failed to send emote: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle send whisper request
+   */
+  async handleSendChatWhisper(data: { content: string; recipients: string[]; speaker?: string }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.content || typeof data.content !== 'string') {
+        throw new Error('content is required and must be a string');
+      }
+      if (!Array.isArray(data.recipients) || data.recipients.length === 0) {
+        throw new Error('recipients is required and must be a non-empty array');
+      }
+
+      return await this.dataAccess.sendWhisper(data);
+    } catch (error) {
+      throw new Error(`Failed to send whisper: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle show notification request
+   */
+  async handleShowNotification(data: { message: string; type?: 'info' | 'warning' | 'error'; permanent?: boolean; console?: boolean }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (!data.message || typeof data.message !== 'string') {
+        throw new Error('message is required and must be a string');
+      }
+
+      return await this.dataAccess.showNotification(data);
+    } catch (error) {
+      throw new Error(`Failed to show notification: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Handle clear chat request
+   */
+  async handleClearChat(data: { confirm: boolean }): Promise<any> {
+    try {
+      const gmCheck = this.validateGMAccess();
+      if (!gmCheck.allowed) {
+        return { error: 'Access denied', success: false };
+      }
+
+      this.dataAccess.validateFoundryState();
+
+      if (data.confirm !== true) {
+        throw new Error('Must pass confirm=true to clear chat');
+      }
+
+      return await this.dataAccess.clearChat(data);
+    } catch (error) {
+      throw new Error(`Failed to clear chat: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
