@@ -5261,11 +5261,12 @@ export class FoundryDataAccess {
         itemData = foundry.utils.deepClone(request.source.itemData);
       }
 
-      itemData = this.applyItemStateOverrides(itemData, {
+      const overrideOptions: { quantity?: number; equipped?: boolean; attuned?: boolean } = {
         quantity: request.quantity ?? this.getItemQuantity(itemData),
-        equipped: request.equipped,
-        attuned: request.attuned,
-      });
+      };
+      if (request.equipped !== undefined) overrideOptions.equipped = request.equipped;
+      if (request.attuned !== undefined) overrideOptions.attuned = request.attuned;
+      itemData = this.applyItemStateOverrides(itemData, overrideOptions);
 
       delete itemData._id;
       delete itemData.id;
@@ -5365,7 +5366,20 @@ export class FoundryDataAccess {
         throw new Error(`Item not found on actor: ${request.itemId}`);
       }
 
-      const updateData = this.buildItemUpdateData(request.updates, item);
+      const sanitizedUpdates: {
+        equipped?: boolean;
+        attuned?: boolean;
+        quantity?: number;
+        name?: string;
+        description?: string;
+      } = {};
+      if (request.updates.equipped !== undefined) sanitizedUpdates.equipped = request.updates.equipped;
+      if (request.updates.attuned !== undefined) sanitizedUpdates.attuned = request.updates.attuned;
+      if (request.updates.quantity !== undefined) sanitizedUpdates.quantity = request.updates.quantity;
+      if (request.updates.name !== undefined) sanitizedUpdates.name = request.updates.name;
+      if (request.updates.description !== undefined) sanitizedUpdates.description = request.updates.description;
+
+      const updateData = this.buildItemUpdateData(sanitizedUpdates, item);
       if (Object.keys(updateData).length === 0) {
         throw new Error('No valid item updates provided');
       }
