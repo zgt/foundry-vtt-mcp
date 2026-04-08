@@ -7939,7 +7939,14 @@ export class FoundryDataAccess {
     }
 
     try {
-      const macroData: Record<string, any> = {
+      const macroData: {
+        name: string;
+        type: 'script' | 'chat';
+        command: string;
+        scope: 'global' | 'actor';
+        actor?: string;
+        img?: string;
+      } = {
         name: request.name,
         type: request.type,
         command: request.content,
