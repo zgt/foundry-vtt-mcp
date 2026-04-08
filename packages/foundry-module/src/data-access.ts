@@ -4848,7 +4848,7 @@ export class FoundryDataAccess {
     return path.split('.').reduce((current, key) => current?.[key], obj);
   }
 
-  private resolveActorAttributePath(actor: any, rawPath: string): string {
+  private resolveActorAttributePath(rawPath: string): string {
     if (rawPath.startsWith('system.')) {
       return rawPath;
     }
@@ -6046,7 +6046,7 @@ export class FoundryDataAccess {
       const flattenedUpdates: Record<string, any> = {};
 
       for (const [rawPath, value] of Object.entries(request.updates || {})) {
-        const resolvedPath = this.resolveActorAttributePath(actor, rawPath);
+        const resolvedPath = this.resolveActorAttributePath(rawPath);
         if (typeof value === 'object' && value !== null && '__op' in value) {
           const current = this.getNestedValue(actor, resolvedPath);
           const base = typeof current === 'number' ? current : Number(current ?? 0);
@@ -6103,7 +6103,7 @@ export class FoundryDataAccess {
       const hpPaths = this.getHPPaths(actor);
       const currentHP = Number(this.getNestedValue(actor, hpPaths.value) ?? 0);
       const maxHP = Number(this.getNestedValue(actor, hpPaths.max) ?? currentHP);
-      const currentTemp = Number(this.getNestedValue(actor, hpPaths.temp) ?? 0);
+      const currentTemp = hpPaths.temp ? Number(this.getNestedValue(actor, hpPaths.temp) ?? 0) : 0;
 
       const updates: Record<string, any> = {};
       let healedAmount = 0;
