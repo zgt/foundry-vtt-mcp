@@ -5721,10 +5721,12 @@ export class FoundryDataAccess {
   async createCombat(request: CreateCombatRequest): Promise<any> {
     this.validateFoundryState();
 
-    const permissionCheck = permissionManager.checkWritePermission('modifyScene', {
+    const permissionOptions: { quantity?: number; targetIds?: string[] } = {
       quantity: request.tokenIds?.length ?? 1,
-      targetIds: request.tokenIds,
-    });
+    };
+    if (request.tokenIds !== undefined) permissionOptions.targetIds = request.tokenIds;
+
+    const permissionCheck = permissionManager.checkWritePermission('modifyScene', permissionOptions);
 
     if (!permissionCheck.allowed) {
       throw new Error(`${ERROR_MESSAGES.ACCESS_DENIED}: ${permissionCheck.reason}`);

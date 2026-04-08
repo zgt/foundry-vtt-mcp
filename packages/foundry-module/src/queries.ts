@@ -1559,11 +1559,16 @@ export class QueryHandlers {
 
       this.dataAccess.validateFoundryState();
 
-      return await this.dataAccess.createCombat({
-        sceneId: data.sceneId,
-        tokenIds: data.tokenIds,
-        rollInitiative: data.rollInitiative,
-      });
+      const createCombatRequest: {
+        sceneId?: string;
+        tokenIds?: string[];
+        rollInitiative?: boolean;
+      } = {};
+      if (data.sceneId !== undefined) createCombatRequest.sceneId = data.sceneId;
+      if (data.tokenIds !== undefined) createCombatRequest.tokenIds = data.tokenIds;
+      if (data.rollInitiative !== undefined) createCombatRequest.rollInitiative = data.rollInitiative;
+
+      return await this.dataAccess.createCombat(createCombatRequest);
     } catch (error) {
       throw new Error(`Failed to create combat: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
@@ -1589,11 +1594,17 @@ export class QueryHandlers {
         throw new Error('tokenIds array is required and must not be empty');
       }
 
-      return await this.dataAccess.addCombatant({
+      const addCombatantRequest: {
+        tokenIds: string[];
+        rollInitiative?: boolean;
+        hidden?: boolean;
+      } = {
         tokenIds: data.tokenIds,
-        rollInitiative: data.rollInitiative,
-        hidden: data.hidden,
-      });
+      };
+      if (data.rollInitiative !== undefined) addCombatantRequest.rollInitiative = data.rollInitiative;
+      if (data.hidden !== undefined) addCombatantRequest.hidden = data.hidden;
+
+      return await this.dataAccess.addCombatant(addCombatantRequest);
     } catch (error) {
       throw new Error(`Failed to add combatant: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
