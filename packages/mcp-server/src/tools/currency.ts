@@ -16,11 +16,11 @@ const currencyAmountShape = {
 };
 
 const hasPositiveCurrencyAmount = (currency: {
-  pp?: number;
-  gp?: number;
-  ep?: number;
-  sp?: number;
-  cp?: number;
+  pp?: number | undefined;
+  gp?: number | undefined;
+  ep?: number | undefined;
+  sp?: number | undefined;
+  cp?: number | undefined;
 }): boolean => {
   return (currency.pp ?? 0) > 0 ||
     (currency.gp ?? 0) > 0 ||

@@ -5482,7 +5482,7 @@ export class FoundryDataAccess {
       const removalResult = await this.removeCurrency({
         actorId: fromActor.id,
         currency: data.currency,
-        force: data.force,
+        ...(data.force !== undefined ? { force: data.force } : {}),
       });
 
       const addResult = await this.addCurrency({
