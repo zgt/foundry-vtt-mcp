@@ -4909,7 +4909,7 @@ export class FoundryDataAccess {
     return game.actors?.get(trimmed) ||
       game.actors?.getName(trimmed) ||
       game.actors?.find((actor: Actor) => actor.name?.toLowerCase() === trimmed.toLowerCase()) ||
-      game.actors?.find((actor: Actor) => actor.name?.toLowerCase().includes(trimmed.toLowerCase())) ||
+      game.actors?.find((actor: Actor) => actor.name ? actor.name.toLowerCase().includes(trimmed.toLowerCase()) : false) ||
       null;
   }
 
@@ -4923,21 +4923,23 @@ export class FoundryDataAccess {
     return game.users?.get(trimmed) ||
       game.users?.getName(trimmed) ||
       game.users?.find((user: User) => user.name?.toLowerCase() === trimmed.toLowerCase()) ||
-      game.users?.find((user: User) => user.name?.toLowerCase().includes(trimmed.toLowerCase())) ||
+      game.users?.find((user: User) => user.name ? user.name.toLowerCase().includes(trimmed.toLowerCase()) : false) ||
       null;
   }
 
   /**
    * Map MCP chat message type to Foundry chat type.
    */
-  private getChatMessageType(type?: string): number {
+  private getChatMessageStyle(type?: string): number {
+    const styles = (CONST as any).CHAT_MESSAGE_STYLES;
+
     switch (type) {
       case 'ooc':
-        return CONST.CHAT_MESSAGE_TYPES.OOC;
+        return styles?.OOC ?? styles?.OTHER ?? 0;
       case 'emote':
-        return CONST.CHAT_MESSAGE_TYPES.EMOTE;
+        return styles?.EMOTE ?? styles?.OTHER ?? 0;
       default:
-        return CONST.CHAT_MESSAGE_TYPES.IC;
+        return styles?.IC ?? styles?.OTHER ?? 0;
     }
   }
 
@@ -4957,7 +4959,7 @@ export class FoundryDataAccess {
     try {
       const messageData: Record<string, any> = {
         content: data.content,
-        type: this.getChatMessageType(data.type),
+        style: this.getChatMessageStyle(data.type),
       };
 
       if (data.speaker) {
@@ -5049,7 +5051,7 @@ export class FoundryDataAccess {
 
       const message = await ChatMessage.create({
         content: data.content,
-        type: CONST.CHAT_MESSAGE_TYPES.EMOTE,
+        style: this.getChatMessageStyle('emote'),
         speaker,
       });
 
@@ -5079,9 +5081,11 @@ export class FoundryDataAccess {
         throw new Error('No valid recipients found');
       }
 
+      const styles = (CONST as any).CHAT_MESSAGE_STYLES;
+
       const message = await ChatMessage.create({
         content: data.content,
-        type: CONST.CHAT_MESSAGE_TYPES.WHISPER,
+        style: styles?.WHISPER ?? styles?.OTHER ?? 0,
         whisper: uniqueWhisperIds,
         speaker: {
           alias: data.speaker || game.user?.name || 'GM',
@@ -5105,20 +5109,17 @@ export class FoundryDataAccess {
     this.validateFoundryState();
 
     const type = data.type || 'info';
-    const options = {
-      permanent: data.permanent || false,
-      console: data.console !== false,
-    };
+    const notificationMessage = data.message;
 
     switch (type) {
       case 'error':
-        ui.notifications?.error(data.message, options);
+        ui.notifications?.error(notificationMessage);
         break;
       case 'warning':
-        ui.notifications?.warn(data.message, options);
+        ui.notifications?.warn(notificationMessage);
         break;
       default:
-        ui.notifications?.info(data.message, options);
+        ui.notifications?.info(notificationMessage);
         break;
     }
 
