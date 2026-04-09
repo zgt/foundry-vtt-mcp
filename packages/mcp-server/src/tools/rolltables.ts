@@ -118,7 +118,7 @@ export class RollTableTools {
     this.logger.info('Rolling table', { tableId, rolls, formula });
 
     try {
-      const result = await this.foundryClient.query('foundry-mcp-bridge.rollTable', {
+      const result = await this.foundryClient.query('foundry-mcp-bridge.rolltable:roll', {
         tableId,
         rolls,
         formula,
@@ -139,7 +139,7 @@ export class RollTableTools {
     this.logger.info('Listing roll tables', { folderId, search });
 
     try {
-      const result = await this.foundryClient.query('foundry-mcp-bridge.listRollTables', {
+      const result = await this.foundryClient.query('foundry-mcp-bridge.rolltable:list', {
         folderId,
         search,
       });
@@ -170,7 +170,7 @@ export class RollTableTools {
     this.logger.info('Creating roll table', { name, formula, resultsCount: results?.length });
 
     try {
-      const result = await this.foundryClient.query('foundry-mcp-bridge.createRollTable', {
+      const result = await this.foundryClient.query('foundry-mcp-bridge.rolltable:create', {
         name,
         formula,
         description,
@@ -199,7 +199,7 @@ export class RollTableTools {
     this.logger.info('Adding result to roll table', { tableId });
 
     try {
-      const resultData = await this.foundryClient.query('foundry-mcp-bridge.addRollTableResult', {
+      const resultData = await this.foundryClient.query('foundry-mcp-bridge.rolltable:add-result', {
         tableId,
         result,
       });
@@ -218,7 +218,7 @@ export class RollTableTools {
     this.logger.info('Deleting roll table', { tableId });
 
     try {
-      const result = await this.foundryClient.query('foundry-mcp-bridge.deleteRollTable', {
+      const result = await this.foundryClient.query('foundry-mcp-bridge.rolltable:delete', {
         tableId,
       });
       return result;

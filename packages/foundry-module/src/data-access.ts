@@ -8068,13 +8068,13 @@ export class FoundryDataAccess {
     if (r.documentCollection) resultData.documentCollection = r.documentCollection;
     if (r.documentId) resultData.documentId = r.documentId;
 
-    await table.createEmbeddedDocuments('RollTableResult', [resultData]);
+    await table.createEmbeddedDocuments('TableResult', [resultData]);
 
     return {
       success: true,
       tableId: table.id,
       addedResult: resultData,
-      totalResults: table.results.size + 1,
+      totalResults: table.results.size,
     };
   }
 
