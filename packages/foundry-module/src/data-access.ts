@@ -5712,7 +5712,9 @@ export class FoundryDataAccess {
       return {
         success: true,
         originalId: request.sceneId,
+        sceneId: newScene?.id,
         newId: newScene?.id,
+        name: newScene?.name,
         newName: newScene?.name,
       };
     } catch (error) {
