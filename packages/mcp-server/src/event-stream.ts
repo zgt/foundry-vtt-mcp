@@ -103,14 +103,16 @@ export class EventStreamManager {
     const ttlMs = Math.max(MIN_TTL_MS, Math.min(input.ttlMs ?? DEFAULT_TTL_MS, MAX_TTL_MS));
     const id = randomUUID();
 
+    const delivery: SubscriptionDelivery = {
+      ...(input.webhook ? { webhook: input.webhook } : {}),
+      ...(input.websocket ? { websocket: input.websocket } : {}),
+    };
+
     const subscription: Subscription = {
       id,
       events: input.events,
-      filters: input.filters,
-      delivery: {
-        webhook: input.webhook,
-        websocket: input.websocket,
-      },
+      ...(input.filters ? { filters: input.filters } : {}),
+      delivery,
       createdAt: now,
       expiresAt: now + ttlMs,
       deliveryStats: {
@@ -269,7 +271,7 @@ export class EventStreamManager {
       }
 
       subscription.lastDeliveredAt = deliveredAt;
-      subscription.lastError = undefined;
+      delete subscription.lastError;
       subscription.deliveryStats.successes += 1;
     } catch (error) {
       subscription.lastError = error instanceof Error ? error.message : String(error);

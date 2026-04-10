@@ -99,10 +99,10 @@ export class EventTools {
     const parsed = schema.parse(args);
     const subscription = this.eventStreamManager.subscribe({
       events: parsed.events,
-      filters: parsed.filters as EventSubscriptionFilters | undefined,
-      webhook: parsed.webhook,
-      websocket: parsed.websocket,
-      ttlMs: parsed.ttlMs,
+      ...(parsed.filters ? { filters: parsed.filters as EventSubscriptionFilters } : {}),
+      ...(parsed.webhook ? { webhook: parsed.webhook } : {}),
+      ...(parsed.websocket ? { websocket: parsed.websocket } : {}),
+      ...(parsed.ttlMs ? { ttlMs: parsed.ttlMs } : {}),
     });
 
     this.logger.info('Created event subscription', {
