@@ -8908,12 +8908,12 @@ export class FoundryDataAccess {
       if (metadataType !== 'Item') continue;
 
       const index = await pack.getIndex({ fields: ['name', 'type'] });
-      const entry = Array.from(index).find((candidate: any) => {
+      const entry = Array.from(index as Iterable<any>).find((candidate: any) => {
         const typeMatch = !type || candidate.type === type;
         const idMatch = id ? candidate._id === id || candidate.id === id : false;
         const nameMatch = name ? candidate.name?.toLowerCase() === name.toLowerCase() : false;
         return typeMatch && (idMatch || nameMatch);
-      });
+      }) as any;
 
       if (entry) {
         return await pack.getDocument(entry._id || entry.id);
@@ -9173,12 +9173,29 @@ export class FoundryDataAccess {
 
     let levelUpResult: any = undefined;
     if (leveledUp) {
-      levelUpResult = await this.levelUp({
+      const levelUpRequest: {
+        actorId: string;
+        classId?: string;
+        options?: {
+          chooseSubclass?: string;
+          chooseASI?: Record<string, number>;
+          chooseSpells?: string[];
+          chooseFeatures?: string[];
+        };
+        system?: string;
+      } = {
         actorId: actor.id,
-        classId: data.classId,
-        options: data.options,
         system: 'dnd5e',
-      });
+      };
+
+      if (data.classId !== undefined) {
+        levelUpRequest.classId = data.classId;
+      }
+      if (data.options !== undefined) {
+        levelUpRequest.options = data.options;
+      }
+
+      levelUpResult = await this.levelUp(levelUpRequest);
     }
 
     this.auditLog('grantXP', {

@@ -160,8 +160,12 @@ export class EventHooks {
   }
 
   unregister(): void {
+    const hooksApi = Hooks as typeof Hooks & {
+      off?: (event: string, fn: (...args: any[]) => void | Promise<void>) => void;
+    };
+
     for (const { event, fn } of this.hooks.splice(0)) {
-      Hooks.off(event, fn);
+      hooksApi.off?.(event, fn);
     }
   }
 
@@ -171,14 +175,15 @@ export class EventHooks {
   }
 
   private emit(type: string, userId: string | undefined, payload: Record<string, unknown>): void {
+    const worldId = game.world?.id;
     const event: FoundryEventEnvelope = {
       id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       type,
       timestamp: Date.now(),
       source: 'foundry',
-      worldId: game.world?.id,
-      userId,
       payload,
+      ...(worldId !== undefined ? { worldId } : {}),
+      ...(userId !== undefined ? { userId } : {}),
     };
 
     try {
